@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Set up UC-SLAM on a Jetson Orin NX (JetPack 6.x, Ubuntu 22.04, aarch64, ROS 2 Humble). Guide: runJetson.md.
+# Set up UC-SLAM on a Jetson Orin NX (JetPack 6.x, Ubuntu 22.04, aarch64, ROS 2 Humble). Guide: runUAV.md.
 #
 #   scripts/jetson/setup_jetson.sh                       # every step, in order
 #   scripts/jetson/setup_jetson.sh --steps check         # read-only system check
@@ -11,7 +11,7 @@
 #           serial ports, camera, repository state
 #   deps    sudo: ROS 2 apt source (packages.ros.org), ROS and build packages, MAVROS, GeographicLib datasets,
 #           RealSense driver from apt (skip with --no-realsense-apt), dialout group. No 'apt upgrade' (it can move
-#           the L4T packages): run it yourself if you want it (runJetson.md section 3.1)
+#           the L4T packages): run it yourself if you want it (runUAV.md section 11)
 #   sysctl  sudo: /etc/sysctl.d/10-cyclone-max.conf (net.core.rmem_max), and ~/.ros/cyclonedds.xml
 #   build   UC-SLAM library with ./build.sh (Pangolin, vocabulary, cpp/ucslam)
 #   ws      colcon workspace of ros/ros2, the one-OpenCV check, and <ws>/ucslam_env.sh. When
@@ -50,7 +50,7 @@ PYPI_INDEX=https://pypi.org/simple
 RMEM_MAX=2147483647          # ROS 2 DDS tuning guide, Cyclone DDS section
 SYSCTL_FILE=/etc/sysctl.d/10-cyclone-max.conf
 CYCLONE_XML="$HOME/.ros/cyclonedds.xml"
-RS_WS_SETUP="$HOME/rs_ws/install/setup.bash"   # RealSense built from source (runJetson.md section 4.3)
+RS_WS_SETUP="$HOME/rs_ws/install/setup.bash"   # RealSense built from source (runUAV.md section 12.1)
 ONE_IMAGE_BYTES=1221120      # one 848x480 rgb8 image
 
 usage() {
@@ -72,7 +72,7 @@ usage: setup_jetson.sh [--steps a,b,...] [--dry-run] [--jobs N] [--ws DIR] [--ve
   --no-realsense-apt  deps: do not install ros-humble-realsense2-camera (you build the driver from source)
   --no-net-test       verify: skip the short depth network run
 Run it as your user, not with sudo. Exit status: 0 when no check failed, 1 otherwise, 2 for a usage error.
-Guide: runJetson.md at the repository root.
+Guide: runUAV.md at the repository root.
 EOF
 }
 
@@ -217,7 +217,7 @@ step_check() {
       36.4.0) ok "L4T $rev = JetPack 6.1" ;;
       36.4.3) ok "L4T $rev = JetPack 6.2" ;;
       36.4.4) ok "L4T $rev = JetPack 6.2.1" ;;
-      36.*) warn "L4T $rev: a JetPack 6 release not listed in runJetson.md, check CUDA and TensorRT below" ;;
+      36.*) warn "L4T $rev: a JetPack 6 release not checked with UC-SLAM (runUAV.md section 10), check CUDA and TensorRT below" ;;
       *) fail "L4T $rev is not JetPack 6 (L4T R36)" ;;
     esac
     info "nvidia-jetpack package: $(pkg_version nvidia-jetpack)"
@@ -260,18 +260,18 @@ step_check() {
   if ros_apt_source; then ok "apt source packages.ros.org"
   else warn "no packages.ros.org apt source yet: the deps step adds it"; fi
   if grep -Rqsi 'isaac' /etc/apt/sources.list /etc/apt/sources.list.d/; then
-    warn "an Isaac apt source is configured. Install ROS 2 from packages.ros.org on the host (runJetson.md section 3)"
+    warn "an Isaac apt source is configured. Install ROS 2 from packages.ros.org on the host (runUAV.md section 11)"
   fi
 
   if has nvpmodel; then
     info "power mode: $(nvpmodel -q 2>/dev/null | tr '\n' ' ' || echo 'run: sudo nvpmodel -q')"
-    info "this script does not change it. MAXN is mode 0: sudo nvpmodel -m 0, then sudo jetson_clocks (runJetson.md section 2)"
+    info "this script does not change it. MAXN is mode 0: sudo nvpmodel -m 0, then sudo jetson_clocks (runUAV.md section 10)"
   fi
   mem_kib=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
   swap_kib=$(awk '/SwapTotal/ {print $2}' /proc/meminfo)
   info "memory $((mem_kib / 1024)) MiB, swap $((swap_kib / 1024)) MiB, build jobs $JOBS"
   if [ "$mem_kib" -lt 10000000 ] && [ "$swap_kib" -lt 8000000 ]; then
-    warn "8 GB module with less than 8 GiB swap: add a swap file on the NVMe before the build (runJetson.md section 2)"
+    warn "8 GB module with less than 8 GiB swap: add a swap file on the NVMe before the build (runUAV.md section 10)"
   fi
   for f in "$REPO" "$HOME"; do
     [ -d "$f" ] || { warn "$f does not exist"; continue; }
@@ -293,7 +293,7 @@ step_check() {
   if has rs-enumerate-devices; then info "rs-enumerate-devices is installed (run it to see the D455 and its firmware)"; fi
 
   if [ -d "$REPO/.git" ] || [ -f "$REPO/.git" ]; then ok "repository $REPO is a git checkout"
-  else warn "$REPO has no .git: ./build.sh needs it for 'git submodule update' (copy .git too, runJetson.md section 5)"; fi
+  else warn "$REPO has no .git: ./build.sh needs it for 'git submodule update' (copy .git too, runUAV.md section 11)"; fi
   if [ -f "$REPO/third_party/Pangolin/CMakeLists.txt" ]; then ok "Pangolin source present"
   else warn "third_party/Pangolin is empty: ./build.sh fetches the submodules (needs internet)"; fi
   if [ -f "$REPO/third_party/ORB_SLAM3/Vocabulary/ORBvoc.txt.tar.gz" ] || [ -f "$REPO/third_party/ORB_SLAM3/Vocabulary/ORBvoc.txt" ]; then
@@ -343,8 +343,8 @@ step_deps() {
     ok "apt source packages.ros.org already set"
   fi
   run $SUDO apt-get update
-  # No 'apt upgrade' here: on a Jetson it can also upgrade the L4T packages (runJetson.md section 3.1).
-  info "this step does not run 'apt upgrade'. Check 'apt list --upgradable' yourself (runJetson.md section 3.1)"
+  # No 'apt upgrade' here: on a Jetson it can also upgrade the L4T packages (runUAV.md section 11).
+  info "this step does not run 'apt upgrade'. Check 'apt list --upgradable' yourself (runUAV.md section 11)"
 
   local pkgs=(
     ros-humble-ros-base ros-humble-rmw-cyclonedds-cpp ros-humble-tf2-ros ros-humble-tf2-ros-py
@@ -409,7 +409,7 @@ EOF
 # ---------------------------------------------------------------------------------------------------- build
 step_build() {
   step "build UC-SLAM (./build.sh, $JOBS jobs)"
-  [ -d "$REPO/.git" ] || [ -f "$REPO/.git" ] || die "$REPO is not a git checkout: ./build.sh runs 'git submodule update'. Clone the repository or copy it with .git (runJetson.md section 5)"
+  [ -d "$REPO/.git" ] || [ -f "$REPO/.git" ] || die "$REPO is not a git checkout: ./build.sh runs 'git submodule update'. Clone the repository or copy it with .git (runUAV.md section 11)"
   if foreign_cache "$REPO/cpp/ucslam/build/CMakeCache.txt" "$REPO/cpp/ucslam" || \
      foreign_cache "$REPO/third_party/Pangolin/build/CMakeCache.txt" "$REPO/third_party/Pangolin"; then
     die "a build folder was configured for another folder (see the check step for the rm command)"
@@ -440,7 +440,7 @@ check_ldd() {  # one libopencv_core, no cv_bridge, no missing library in slam_no
 write_env_file() {
   local env="$WS/ucslam_env.sh" content rs_line=""
   if [ -f "$RS_WS_SETUP" ]; then
-    rs_line="source \"$RS_WS_SETUP\"   # RealSense built from source (runJetson.md section 4.3)"
+    rs_line="source \"$RS_WS_SETUP\"   # RealSense built from source (runUAV.md section 12.1)"
     info "chaining the RealSense source workspace $RS_WS_SETUP"
   fi
   content=$(cat <<EOF
@@ -578,7 +578,7 @@ step_model() {
     ok "weights present: $snap"
     return 0
   fi
-  warn "weights missing in $snap: downloading (needs internet). Offline: copy the cache folder from the desktop (runJetson.md section 5)"
+  warn "weights missing in $snap: downloading (needs internet). Offline: copy the cache folder from the desktop (runUAV.md section 26)"
   echo "+ HF_HOME=$HF_DIR HF_HUB_OFFLINE=0 $PY -c 'snapshot_download($hf, revision=$rev)'"
   [ "$DRY" = 1 ] && return 0
   HF_HOME="$HF_DIR" HF_HUB_OFFLINE=0 "$PY" -c \

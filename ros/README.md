@@ -2,7 +2,7 @@
 
 UC-SLAM can run on a robot as two nodes. `slam_node` runs the visual-inertial SLAM (C++). `depth_node` runs the depth network on each keyframe image (Python, GPU). The network runs the same code that writes the offline depth cache, so a live depth map should equal the cached map of the same image (the parity test is still to be run). On ROS 2 a third package, `ucslam_px4`, sends the pose to a PX4 flight controller through MAVROS.
 
-**Jetson Orin NX on a UAV (D455, PX4, MAVROS): see [runJetson.md](../runJetson.md) at the repository root.** It covers JetPack, the build, the TensorRT engine, the D455 calibration, PX4 and the flight tests. Nothing has run on a Jetson yet.
+**Jetson Orin NX on the X500 UAV (D455, PX4, MAVROS, pairs_uav_system): see [runUAV.md](../runUAV.md) at the repository root.** It covers the airframe, the Jetson build, the TensorRT engine, the D455 calibration, PX4 and the flight tests. Nothing has run on a Jetson yet.
 
 | Folder | Content |
 |---|---|
@@ -100,7 +100,7 @@ The Hugging Face cache must hold the depth model weights (they are downloaded on
 
 **Bag replays with sim time.** Launch with `use_sim_time:=true frame_drop:=none image_qos_reliable:=true` and play with `ros2 bag play <bag> --rate 1.0 --clock 200`. The pose latency in `~/status` is then measured on `/clock` (resolution 5 ms at 200 Hz).
 
-**Socket buffers.** The Linux default `net.core.rmem_max` (212992 bytes) is smaller than one camera image. Under CPU load, DDS then drops images without any error: `frames` in `~/status` stops growing. In the desktop replays about 230 of 3682 images were lost this way, even with a reliable image subscription. Raise the buffer (`sudo sysctl -w net.core.rmem_max=2147483647`) and set the CycloneDDS `SocketReceiveBufferSize`. [runJetson.md](../runJetson.md) section 2.4 has the persistent setup.
+**Socket buffers.** The Linux default `net.core.rmem_max` (212992 bytes) is smaller than one camera image. Under CPU load, DDS then drops images without any error: `frames` in `~/status` stops growing. In the desktop replays about 230 of 3682 images were lost this way, even with a reliable image subscription. Raise the buffer (`sudo sysctl -w net.core.rmem_max=2147483647`) and set the CycloneDDS `SocketReceiveBufferSize`. [runUAV.md](../runUAV.md) section 11 has the persistent setup.
 
 ### OpenCV and cv_bridge
 
@@ -147,7 +147,7 @@ The `depth_node` parameter `backend` picks the network. The launch argument `bac
 | `trt-fp16` | TensorRT FP16 engine, LayerNorm and Softmax in FP32 by default | `engine`, `warmup_width` and `warmup_height`, its own constant fit |
 | `trt-fp32` | TensorRT FP32 engine (TF32 off) | the same |
 
-An engine has a fixed input size: 848x480 images give 518x910, 640x480 give 518x686, 752x480 give 518x812. A `trt-*` backend refuses to start without the warm-up size, or when the size does not fit the engine. If the stream size changes at run time, every request fails, with a warning at most every 10 s. The engine record `<engine>.json` (written by the build) must name the same model and precision. Tools: `scripts/jetson/export_depth_onnx.py`, `build_trt_engine.sh` and `depth_parity.py` (pass limits: |median d log z| <= 0.005, p99 <= 0.02, valid-mask agreement >= 0.999). The trt-* backends still load torch, torchvision and transformers for the processor and the resample. Without torchvision, transformers uses the PIL processor and the node logs one warning (`not the torchvision processor`): the maps then differ a little from the fitted ones. Ctrl-C ends the node cleanly with exit 0, also while the network loads. Engine steps: [runJetson.md](../runJetson.md) section 8.
+An engine has a fixed input size: 848x480 images give 518x910, 640x480 give 518x686, 752x480 give 518x812. A `trt-*` backend refuses to start without the warm-up size, or when the size does not fit the engine. If the stream size changes at run time, every request fails, with a warning at most every 10 s. The engine record `<engine>.json` (written by the build) must name the same model and precision. Tools: `scripts/jetson/export_depth_onnx.py`, `build_trt_engine.sh` and `depth_parity.py` (pass limits: |median d log z| <= 0.005, p99 <= 0.02, valid-mask agreement >= 0.999). The trt-* backends still load torch, torchvision and transformers for the processor and the resample. Without torchvision, transformers uses the PIL processor and the node logs one warning (`not the torchvision processor`): the maps then differ a little from the fitted ones. Ctrl-C ends the node cleanly with exit 0, also while the network loads. Engine steps: [runUAV.md](../runUAV.md) section 26.
 
 ### RealSense D455: ucslam_d455.launch.py
 
@@ -172,7 +172,7 @@ The stereo settings file uses `Camera.type: "PinHole"` with zero distortion and 
 - **Gating.** A pose is sent only when it is finite, the last status is newer than `status_timeout_s` (3 s) and says IMU initialized, not settling and state 2 (or state 3 with a normal covariance), the position variance is not above 10 x the smallest seen, and `start_frames` (3) messages arrived in a row within 0.2 s of each other. `require_status_ok:=false` keeps only the covariance gate (tests only).
 - **Jumps and resets.** A position step above `max_speed_mps` x dt + `jump_margin_m` (5 m/s, 0.05 m), a yaw step above `max_yaw_rate_dps` x dt + `jump_margin_deg` (180 deg/s, 3 deg), a rise of `map_changes` or a flip of `imu_initialized` re-anchors the output to the last sent position and yaw (roll and pitch stay from UC-SLAM). A gap above `gap_reset_s` (0.5 s) starts a new segment without re-anchoring. Each event is a WARN.
 - **`~/status`** (`/ucslam/px4_bridge/status`, 1 Hz): `state` (`sending` or `hold: <reason>`), `output`, `sent`, `held`, `jumps`, `resets`, `segments`, `received`, `old`, `invalid`, `rate_hz`, `latency_ms_p50`, `latency_ms_p90`, `correction_yaw_deg`. Level OK while sending at `publish_rate_min_hz` (20) or more.
-- Not run against MAVROS or PX4. PX4 settings: [runJetson.md](../runJetson.md) sections 12 and 13.
+- Not run against MAVROS or PX4. PX4 settings: [runUAV.md](../runUAV.md) sections 15 to 19.
 
 ## Topics, services and parameters
 
@@ -214,7 +214,7 @@ Level OK (`tracking`) when state 2, IMU initialized and not settling. WARN while
 
 ## Jetson Orin
 
-See [runJetson.md](../runJetson.md). It replaces the Jetson notes of earlier versions of this file (those used cv_bridge with Ubuntu's OpenCV, which is no longer needed). The helper script is `scripts/jetson/setup_jetson.sh`.
+See [runUAV.md](../runUAV.md). It replaces the Jetson notes of earlier versions of this file (those used cv_bridge with Ubuntu's OpenCV, which is no longer needed). The helper script is `scripts/jetson/setup_jetson.sh`.
 
 ## On a drone
 
@@ -247,4 +247,4 @@ See [runJetson.md](../runJetson.md). It replaces the Jetson notes of earlier ver
 | Real D455, live camera | not run |
 | Stereo-inertial tracking of `slam_node`, EuRoC MH_01 replay, depth off, `image_qos_reliable` | done, N=1 each, loaded host: at bag rate 0.25 every frame tracked, no map reset, keyframe ATE 4.12 cm (the plain `stereo_inertial_euroc` runner with the same settings: 4.83 cm, no reset). At bag rate 0.5 the CPU could not keep up, images were lost and the map reset 7 times. Not run on D455 data |
 | Full catkin build and ROS 1 replay | to do |
-| Jetson Orin (aarch64 build, OpenCV 4.8, TensorRT, D455, MAVROS, flight) | not tested. Steps in [runJetson.md](../runJetson.md) |
+| Jetson Orin (aarch64 build, OpenCV 4.8, TensorRT, D455, MAVROS, flight) | not tested. Steps in [runUAV.md](../runUAV.md) |
