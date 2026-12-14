@@ -93,7 +93,7 @@ uv run evo_ape tum data/euroc/MH_01_easy/gt.tum runs/orbslam3/mono_inertial/MH_0
 
 > EuRoC monocular-inertial results depend on machine load, because the examples pace to the image timestamps and drop keyframes when local mapping is busy. Run one process at a time.
 
-**ROS 1 and ROS 2.** [`ros/`](ros/) holds a SLAM node and a depth node for ROS 1 Noetic and ROS 2 Humble (with a Docker image), and notes for a Jetson Orin. The depth node runs the network on each new keyframe image, with the code of the depth cache. This support is new and not yet tested on a robot: see the test status in [ros/README.md](ros/README.md).
+**ROS 1 and ROS 2.** [`ros/`](ros/) holds a SLAM node and a depth node for ROS 1 Noetic and ROS 2 Humble (with a Docker image), and notes for a Jetson Orin. The depth node runs the network on each new keyframe image, with the code of the depth cache. This support is new and not yet tested on a robot: see the test status in [ros/README.md](ros/README.md). Step-by-step guides are [runLaptop.md](runLaptop.md) (laptop with a handheld D455) and [runUAV.md](runUAV.md) (X500 UAV with a Jetson Orin NX).
 
 ## 5. Configuration
 Example settings are in [`configs/`](configs/):

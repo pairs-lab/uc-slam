@@ -4,6 +4,8 @@ UC-SLAM can run on a robot as two nodes. `slam_node` runs the visual-inertial SL
 
 **Jetson Orin NX on the X500 UAV (D455, PX4, MAVROS, pairs_uav_system): see [runUAV.md](../runUAV.md) at the repository root.** It covers the airframe, the Jetson build, the TensorRT engine, the D455 calibration, PX4 and the flight tests. Nothing has run on a Jetson yet.
 
+**Laptop with Ubuntu 24.04 and an NVIDIA GPU (Docker image, bag replay, handheld D455, mono mode with the depth prior): see [runLaptop.md](../runLaptop.md).**
+
 | Folder | Content |
 |---|---|
 | `common/ucslam_node_core.h` | The ROS-free core shared by both nodes: input queues, IMU rules (gap fill, short-frame guard), the tracking thread, the depth requests |
