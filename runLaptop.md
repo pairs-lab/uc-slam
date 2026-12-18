@@ -1,86 +1,45 @@
-# UC-SLAM on the laptop, from install to a handheld D455 run
+# UC-SLAM on the laptop
 
-The laptop runs Ubuntu 24.04 with an NVIDIA RTX GPU and has no ROS. UC-SLAM runs in the `ucslam:humble` Docker image, which holds Ubuntu 22.04, ROS 2 Humble, the RealSense driver and the CUDA build of torch ([ros/README.md](ros/README.md)). A RealSense D455 plugs into a USB 3 port and is held by hand. The UAV has its own guide, [runUAV.md](runUAV.md).
+Ubuntu 24.04 with an NVIDIA RTX 5060 or 5060 Ti and a RealSense D455 held by hand. Ubuntu 24.04 has no ROS 2 Humble, so UC-SLAM runs in the `ucslam:humble` Docker image (Ubuntu 22.04, ROS 2 Humble, RealSense driver, torch with CUDA 12.8). The UAV has its own guide, [runUAV.md](runUAV.md).
 
-**Status.** Only the GPU check of section 1 has run on the laptop. The image and the bag replay ran on the x86 desktop. The live D455 has not run anywhere. Each step ends with a **Check**. Do not go on until it passes.
-
-## Contents
-
-- [0 Overview](#0-overview), [1 Laptop check](#1-laptop-check), [2 DDS and socket buffers](#2-dds-and-socket-buffers)
-- [Part A, image and replay](#part-a-image-and-replay). [3 Image](#3-image-and-model-weights), [4 Container](#4-start-the-container), [5 Build](#5-build-the-workspace), [6 Replay](#6-replay-test-euroc-mh_01)
-- [Part B, D455 by hand](#part-b-d455-by-hand). [7 Driver](#7-d455-driver-and-imu), [8 Settings](#8-settings-files), [9 Stereo test](#9-stereo-pass-test-by-hand)
-- [Part C, mono with the depth prior](#part-c-mono-with-the-depth-prior). [10 Fit](#10-fit-the-depth-constants), [11 Mono test](#11-mono-test)
-- [12 Ground station of the UAV](#12-ground-station-of-the-uav), [13 After a run](#13-after-a-run), [14 Troubleshooting](#14-troubleshooting), [15 Sources](#15-sources)
-
----
-
-## 0 Overview
-
-### 0.1 What runs where
-
-| Job | Where |
-|---|---|
-| NVIDIA driver, Docker, NVIDIA container toolkit, `sysctl` | host |
-| ROS 2, RealSense driver, `slam_node`, `depth_node`, bags, D455 tools | container `ucslam` |
-| UC-SLAM and ROS 2 build | Docker volume `ucslam_build`. It compiles with `-march=native`, so build on the laptop itself |
-| repository, bags, outputs, model weights | host folders mounted into the container (section 4) |
-
-### 0.2 Data flow
-
-```text
-D455 on USB 3 -> realsense2_camera -> slam_node -> /ucslam/slam_node/odom, f_ucslam.txt, kf_ucslam.txt
-                                      slam_node <-> depth_node on the laptop GPU (mono mode only)
-EuRoC bag     -> ros2 bag play     -> slam_node   (part A, no camera)
-```
-
-### 0.3 Order of work
+Each step ends with a **Check**. Do not go on until it passes.
 
 | Part | Sections | Done when |
 |---|---|---|
-| Setup | 1 to 2 | GPU inside Docker, socket buffers raised |
-| A Image and replay | 3 to 6 | every MH_01 image tracked |
-| B D455 by hand | 7 to 9 | stereo pass test |
-| C Mono with the depth prior | 10 to 11 | held-out fit near 0.68, `depth_refused` 0 |
+| Setup | 1 to 2 | GPU inside Docker |
+| A Image and replay, no camera | 3 to 6 | every EuRoC MH_01 image tracked |
+| B D455 by hand | 7 to 9 | stereo loop test |
+| C Mono with the depth prior | 10 to 11 | `depth_refused` 0 |
 
-Part B is the bench test of runUAV.md section 13, done on the laptop first. The settings files belong to the camera unit and move to the Jetson with it (section 9).
-
-### 0.4 What was tested
-
-| Part | Status |
+| Tested | Status |
 |---|---|
-| GPU inside Docker on the laptop | done 2026-12-14. RTX 5060 Laptop GPU, driver 595.99, compute capability 12.0 |
-| Image `ucslam:humble` and the workspace build | done on the desktop. Not on the laptop |
-| torch 2.11.0+cu128 on compute capability 12.0 | not run. Section 3 checks it |
-| EuRoC MH_01 stereo replay | desktop only. Every frame tracked, keyframe ATE 4.12 cm at bag rate 0.25 on a loaded host. At rate 0.5 images were lost and the map reset 7 times |
-| Fast DDS with a large shared-memory segment | desktop replays got every image. CycloneDDS over UDP lost images there |
-| Live D455 | not run anywhere |
-| Depth node on the laptop GPU | not run. On the desktop, torch-fp32 delivered most keyframe depths too late |
-
----
+| GPU inside Docker | done on the RTX 5060 Laptop GPU, compute capability 12.0 |
+| image, build, MH_01 replay | done on the x86 desktop, not yet on the laptop |
+| live D455 | not run |
 
 ## 1 Laptop check
 
 ```bash
 nvidia-smi --query-gpu=name,driver_version,compute_cap --format=csv
+head -1 /proc/driver/nvidia/version
 docker run --rm --gpus all ubuntu:22.04 nvidia-smi --query-gpu=name --format=csv,noheader
 groups | grep -c docker
 df -h ~
-```
-
-- RTX 50 GPUs (compute capability 12.0) need driver 570 or newer and torch built for CUDA 12.8. The image has torch 2.11.0+cu128.
-- Without the NVIDIA container toolkit the second line fails. Install it from the NVIDIA guide (section 15), then `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`.
-- Keep 30 GB free before the build. The image holds the CUDA torch, MH_01 takes about 3 GB, and D455 bags grow at 24 to 61 MB/s.
-- Run on the charger with the performance profile. On battery the clocks drop and tracking falls behind the camera.
-
-```bash
 powerprofilesctl set performance
 ```
 
-**Check.** The GPU name twice, then `1`, then 30 GB free.
+| Need | Why |
+|---|---|
+| driver 570 or newer, open kernel module (`nvidia-driver-5xx-open`) | RTX 50 GPUs (compute capability 12.0) run only on it |
+| NVIDIA container toolkit | `--gpus all`. Install guide in section 14, then `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` |
+| 30 GB free | the image holds the CUDA torch, MH_01 takes about 3 GB, D455 bags grow at 24 to 61 MB/s |
+| charger and the performance profile | on battery or `power-saver` the clocks drop and tracking falls behind the camera |
 
-## 2 DDS and socket buffers
+**Check.** Compute capability `12.0`, `Open Kernel Module`, the GPU name inside Docker, `1`, 30 GB free.
 
-The Linux default `net.core.rmem_max` (212992 B) is smaller than one camera image. DDS then drops images without any error. On the desktop, CycloneDDS over UDP lost images in bag replays, and Fast DDS with an 8 MB shared-memory segment delivered every image. All nodes run in one container, so the laptop uses Fast DDS shared memory, with UDP kept for the rest.
+## 2 Folders and DDS
+
+The Linux default socket buffer is smaller than one image, so DDS drops images without any error. All nodes run in one container, so Fast DDS shared memory with an 8 MB segment carries the images. On the desktop this delivered every image, and CycloneDDS over UDP did not.
 
 ```bash
 echo 'net.core.rmem_max=2147483647' | sudo tee /etc/sysctl.d/60-ucslam.conf
@@ -113,8 +72,6 @@ cat > ~/ucslam_dds/fastdds_shm.xml <<'EOF'
 EOF
 ```
 
-The folders are made here, by your user, so Docker does not make them as root in section 4.
-
 **Check.** `net.core.rmem_max = 2147483647`.
 
 ---
@@ -127,26 +84,19 @@ The folders are made here, by your user, so Docker does not make them as root in
 cd ~/ucslam
 git pull && git submodule update --init --recursive
 docker build -t ucslam:humble ros/docker
-docker images ucslam:humble
-```
-
-The build pulls ROS 2 Humble, builds Pangolin v0.6 and installs torch. Then check torch on the GPU.
-
-```bash
 docker run --rm --gpus all ucslam:humble python -c "import torch; print(torch.__version__, \
   torch.cuda.get_device_name(0), torch.cuda.get_arch_list()); print((torch.ones(2, device='cuda') * 2).sum().item())"
 ```
 
-The depth network weights (372 MB) go into the host cache once. The container is offline by default (`HF_HUB_OFFLINE=1`), so this one run turns it off. The revision is the one pinned in `ucslam/depthnet.py`.
+The depth network weights (372 MB) go into the host cache once, at the revision pinned in `ucslam/depthnet.py`.
 
 ```bash
-docker run --rm -e HF_HUB_OFFLINE=0 -v $HOME/.cache/huggingface:/opt/hf ucslam:humble python -c \
-  "from huggingface_hub import snapshot_download as d; print(d('depth-anything/Depth-Anything-V2-Metric-Indoor-Base-hf', \
-  revision='c6d9784685727bfc6d0a7b5452ce94afaee1e7f5'))"
-sudo chown -R $USER: ~/.cache/huggingface
+docker run --rm --user "$(id -u):$(id -g)" -e HF_HUB_OFFLINE=0 -v $HOME/.cache/huggingface:/opt/hf ucslam:humble \
+  python -c "from huggingface_hub import snapshot_download as d; print(d( \
+  'depth-anything/Depth-Anything-V2-Metric-Indoor-Base-hf', revision='c6d9784685727bfc6d0a7b5452ce94afaee1e7f5'))"
 ```
 
-**Check.** `2.11.0+cu128`, the GPU name, `sm_120` in the list, then `4.0`, with no warning that the GPU is not supported. The last run prints a folder under `/opt/hf/hub`.
+**Check.** `2.11.0+cu128`, the GPU name, `sm_120` in the list, `4.0`, and no warning that the GPU is not supported. The last command prints a folder under `/opt/hf/hub`.
 
 ## 4 Start the container
 
@@ -154,7 +104,7 @@ Add two shell functions to `~/.bashrc` once.
 
 ```bash
 cat >> ~/.bashrc <<'EOF'
-# UC-SLAM container on the laptop, runLaptop.md section 4
+# UC-SLAM container, runLaptop.md section 4
 ucslam_up() {
   xhost +local:root > /dev/null
   docker run --rm -it --name ucslam --gpus all --net=host --ipc=host --privileged -v /dev:/dev \
@@ -166,23 +116,23 @@ ucslam_up() {
     ucslam:humble "$@"
 }
 ucslam_sh() { docker exec -it ucslam bash; }
+ucslam_own() {
+  docker exec ucslam chown -R "$(id -u):$(id -g)" /root/ucslam_out /root/ucslam_bags \
+    /ws/ucslam/configs/d455 /ws/ucslam/data /ws/ucslam/third_party/ORB_SLAM3/Vocabulary 2> /dev/null; true
+}
 EOF
 source ~/.bashrc
 ucslam_up
 ```
 
-`ucslam_up` opens the first shell. `ucslam_sh` opens more shells in the same container, with ROS and the workspace sourced.
-
-| Option | Why |
+| Function or option | Does |
 |---|---|
-| `--privileged -v /dev:/dev` | the D455 and its IMU over USB, also after a replug |
-| `--ipc=host` | the Fast DDS shared memory of section 2 |
-| `$HOME/ucslam` mounted read and write | the D455 tools write into `configs/d455/` and the fetch script into `data/`. ros/README.md mounts it read only |
-| `/root/ucslam_out`, `/root/ucslam_bags` | the default output and bag folders of the launches. `~` is `/root` in the container |
-| `ROS_DOMAIN_ID=43` | the Jetson uses 42 (runUAV.md section 11). The laptop never joins the UAV's graph by mistake |
-| `DISPLAY`, `/tmp/.X11-unix` | the Pangolin viewer (`viewer:=true`) |
-
-Files written in the container belong to root. Section 13 gives them back to your user.
+| `ucslam_up` | starts the container and opens its first shell |
+| `ucslam_sh` | opens another shell in it, with ROS and the workspace sourced |
+| `ucslam_own` | gives the files the container wrote back to your user (section 12) |
+| `--privileged -v /dev:/dev` | the D455 and its IMU over USB |
+| `$HOME/ucslam` read and write | the D455 tools write into `configs/d455/`, the fetch script into `data/` |
+| `ROS_DOMAIN_ID=43` | the Jetson uses 42, so the laptop never joins the UAV's graph |
 
 **Check.** In a second terminal, `ucslam_sh` then `echo $RMW_IMPLEMENTATION $ROS_DOMAIN_ID` prints `rmw_fastrtps_cpp 43`.
 
@@ -198,13 +148,13 @@ ldd /ws/build/install/ucslam_ros/lib/ucslam_ros/slam_node | grep -c libopencv_co
 ldd /ws/build/install/ucslam_ros/lib/ucslam_ros/slam_node | grep 'not found'
 ```
 
-The build lives in the volume `ucslam_build` and survives the end of the container. Run `build_ws.sh` again after every `git pull`. The `cp` puts the vocabulary where the launches look by default (the file is not tracked by git).
+The build stays in the volume `ucslam_build`. Run `build_ws.sh` again after every `git pull`.
 
-**Check.** `1` (one OpenCV), then no output.
+**Check.** `1`, then no output.
 
 ## 6 Replay test, EuRoC MH_01
 
-The gate of part A. No camera needed. In the container
+In the container
 
 ```bash
 cd /ws/ucslam
@@ -219,18 +169,17 @@ In a second shell (`ucslam_sh`)
 
 ```bash
 ros2 bag play /root/ucslam_bags/MH_01_easy --rate 0.5 --clock 200
-ros2 topic echo --once /ucslam/slam_node/status | grep -E 'message|key|value'
 ```
 
-When the bag ends, press Ctrl-C once in the launch shell and wait. At shutdown `slam_node` prints `[UCSLAM] track_ms n=<images tracked>`.
+When the bag ends, press Ctrl-C once in the launch shell and wait.
 
 | Check | Pass |
 |---|---|
-| `n=` at shutdown | 3682, the cam0 images of MH_01. Fewer means DDS or the CPU lost images |
+| `[UCSLAM] track_ms n=` printed at shutdown | 3682, the images of MH_01. Fewer means lost images |
 | map resets after the IMU initialization | none. Resets before it are normal |
-| files in `~/ucslam_out/MH_01_stereo` on the host | `f_ucslam.txt` and `kf_ucslam.txt` |
+| `~/ucslam_out/MH_01_stereo` on the host | `f_ucslam.txt` and `kf_ucslam.txt` |
 
-Then play at `--rate 1.0`. If images get lost at 1.0 but not at 0.5, the CPU is the limit (section 1, power profile). Judge every replay by the images received, not by the map resets.
+Then play at `--rate 1.0`. Lost images at 1.0 but not at 0.5 mean the CPU is the limit (section 1).
 
 ---
 
@@ -238,7 +187,7 @@ Then play at `--rate 1.0`. If images get lost at 1.0 but not at 0.5, the CPU is 
 
 ## 7 D455 driver and IMU
 
-Plug the D455 into a USB 3 port of the laptop, without a hub. In the container
+Plug the D455 into a USB 3 port without a hub, then start the container. In the container
 
 ```bash
 rs-enumerate-devices -s
@@ -252,46 +201,41 @@ ros2 topic hz /camera/camera/infra1/image_rect_raw
 ros2 topic hz /camera/camera/imu
 ```
 
-**Check.** `rs-enumerate-devices` shows the D455 on USB 3.2 with firmware 5.17.3.10 or newer. Then about 30 Hz and about 200 Hz. If the IMU is silent, try `imu_chip:=bmi085`.
-
 | IMU chip | Units | Launch argument |
 |---|---|---|
 | BMI055 | SKU K83122-100 | `imu_chip:=bmi055` |
 | BMI085 | SKU K83122-110/111, D455f | `imu_chip:=bmi085` |
 
-The image has no `pyrealsense2`, so the default `imu_chip:=auto` stops the launch. Always give the chip.
+The image has no `pyrealsense2`, so always give the chip.
+
+**Check.** The D455 on USB 3.2, firmware 5.17.3.10 or newer. About 30 Hz and 200 Hz. A silent IMU means the other chip.
 
 ## 8 Settings files
 
-Stereo file. Launch as in section 7 with `record:=true`, hold the camera level and still for 10 s, then Ctrl-C.
+Record two bags, each stopped with Ctrl-C, then write the two files.
 
 ```bash
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi055   # 10 s level and still
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=calib record:=true imu_chip:=bmi055                # 30 s moving slowly
 cd /ws/ucslam
-BAG=$(ls -d /root/ucslam_bags/d455_stereo_* | tail -1)
-python3 scripts/jetson/make_d455_settings.py --bag $BAG --which stereo --imu-rate 200
-```
-
-Mono file, without depth constants yet. Record 30 s in `mode:=calib`, moving slowly.
-
-```bash
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=calib record:=true imu_chip:=bmi055
-BAG=$(ls -d /root/ucslam_bags/d455_calib_* | tail -1)
-python3 scripts/jetson/make_d455_settings.py --bag $BAG --which mono --imu-rate 200
-grep -E '^(Camera.type|Camera.width|Camera.height|Camera.fps|IMU.Frequency|UCSLAM.Dataset|UCSLAM.PriorNet)' configs/d455/*.yaml
+python3 scripts/jetson/make_d455_settings.py --bag $(ls -d /root/ucslam_bags/d455_stereo_* | tail -1) \
+  --which stereo --imu-rate 200
+python3 scripts/jetson/make_d455_settings.py --bag $(ls -d /root/ucslam_bags/d455_calib_* | tail -1) \
+  --which mono --imu-rate 200
+grep -E '^(Camera.type|Camera.width|Camera.height|Camera.fps|IMU.Frequency|UCSLAM.Dataset|UCSLAM.PriorNet)' \
+  configs/d455/*.yaml
 ```
 
 | Printed | Expected |
 |---|---|
 | IMU rate | about 200 Hz, no long gaps |
-| mean accelerometer | y near -9.8 (camera level and still) |
+| mean accelerometer | y near -9.8 |
 | stereo baseline | about 95 mm |
-| files | `configs/d455/d455_stereo_inertial.yaml` (domain `d455ir`), `configs/d455/d455_mono_inertial.yaml` (domain `d455color`, `UCSLAM.PriorNet 0`) |
+| files | `d455_stereo_inertial.yaml` (`d455ir`), `d455_mono_inertial.yaml` (`d455color`, `PriorNet 0`) |
 
-**Check.** Width 848, height 480, fps 30, `IMU.Frequency` near 200. Keep `Camera.type: "PinHole"` in the stereo file, `"Rectified"` crashes stereo-inertial ORB-SLAM3. The infra1 image shows no IR dots (the launch turns the emitter off).
+**Check.** 848 x 480 at 30 fps, `IMU.Frequency` near 200, `Camera.type "PinHole"` in the stereo file (`"Rectified"` crashes). For better extrinsics run Kalibr (runUAV.md section 12.3).
 
-`/tf_static` holds factory design values, not a calibration of your unit. A Kalibr camera-IMU calibration is better (runUAV.md section 12.3). It prints an `imu_time_offset:=<value>` to pass to every launch.
-
-## 9 Stereo pass test by hand
+## 9 Stereo loop test
 
 ```bash
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi055 viewer:=true
@@ -301,72 +245,53 @@ In a second shell
 
 ```bash
 ros2 topic echo --once /ucslam/slam_node/status | grep -E 'message|key|value'
-ros2 topic hz /ucslam/slam_node/odom
-```
-
-Move the camera until the status goes from `waiting for IMU initialization` to `settling` to `tracking`.
-
-| Status key | Expected |
-|---|---|
-| `state` | 2 tracking (3 recently lost, 4 lost) |
-| `imu_initialized`, `settling` | true, then false after about 16 s of motion |
-| `frames` | grows about 30 per second |
-| `imu_short_frames`, `bad_images`, `imu_fill_skipped` | 0 |
-| `track_ms_p90` | below 33 ms |
-| `latency_ms_p50`, `latency_ms_p90` | positive, p90 below 200 ms |
-
-**Stereo pass test (gate of part B).** Mark a start point. Settle the camera there and read the position. Carry it for 5 minutes (walk, turn, lift), put it back on the mark and read again.
-
-```bash
 ros2 topic echo --once /ucslam/slam_node/odom --field pose.pose.position
 ```
 
+Move the camera until the status reads `tracking`. Mark a start point and read the position there. Carry the camera for 5 minutes (walk, turn, lift), put it back on the mark and read again.
+
 | Check | Pass |
 |---|---|
-| `state`, echoed every 30 s | always 2 |
-| second read minus first read | a few cm in x, y and z |
-| odometry rate | near 30 Hz |
+| `state` | 2 the whole time (3 recently lost, 4 lost) |
+| `settling` | false after about 16 s of motion |
+| `frames` | grows about 30 per second |
+| `imu_short_frames`, `bad_images` | 0 |
+| `track_ms_p90` | below 33 ms. Else `viewer:=false` |
+| `latency_ms_p90` | positive, below 200 ms |
+| second read minus first read | a few cm |
 
-The viewer costs CPU. If `track_ms_p90` is near 33 ms, run again with `viewer:=false`. If `frames` grows too slowly, check section 2 and add `image_qos_reliable:=true`.
-
-**To the Jetson.** Once the test passes, copy the files of this camera unit (the `uav` host of runUAV.md section 14). Do not copy the mono file after section 10, it names the laptop's backend.
+**To the Jetson.** Copy only the stereo file of this camera. The Jetson then raises the IMU noise for flight (runUAV.md section 12.3).
 
 ```bash
 rsync -a ~/ucslam/configs/d455/d455_stereo_inertial.yaml uav:ucslam/configs/d455/
 ```
 
-The Jetson then raises the IMU noise for flight (runUAV.md section 12.3).
-
 ---
 
 ## Part C, mono with the depth prior
 
-Mono mode uses the color camera with the learned depth prior, the research mode of the paper. The four depth constants of a new camera must be fitted from reference depth, with the backend you run. The laptop runs `torch-fp32`, the backend of every provided constant. The Jetson runs `trt-fp16` and fits its own (runUAV.md section 26).
+The depth constants of a new camera are fitted from reference depth, for one backend. The laptop uses `torch-fp32`. The Jetson fits its own `trt-fp16` constants (runUAV.md section 26), so the mono file stays on the laptop.
 
 ## 10 Fit the depth constants
 
-Record one `calib` bag per room, 30 s each, moving slowly, with 0.3 to 5 m of scene depth. At least three rooms, two for the fit and one held out. A 30 s calib bag is about 1.8 GB.
+Record one 30 s `calib` bag per room (about 1.8 GB each), moving slowly, 0.3 to 5 m of depth. Three rooms or more, the first two fit and the rest are held out.
 
 ```bash
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=calib record:=true imu_chip:=bmi055
 ```
 
-Then fit and write the mono file again with the constants.
-
 ```bash
 cd /ws/ucslam
 mapfile -t BAGS < <(ls -d /root/ucslam_bags/d455_calib_*)
-printf '%s\n' "${BAGS[@]}"
 python3 scripts/jetson/fit_depth_constants.py --bags "${BAGS[@]}" \
   --fit "$(basename "${BAGS[0]}")" "$(basename "${BAGS[1]}")" \
   --backend torch-fp32 --settings configs/d455/d455_mono_inertial.yaml
 python3 scripts/jetson/make_d455_settings.py --bag "${BAGS[0]}" --which mono --imu-rate 200 \
   --constants configs/d455/d455color_depth_constants.yaml
-grep -E '^(UCSLAM.PriorNet|UCSLAM.LogBias|UCSLAM.SigmaNetC0|UCSLAM.SigmaNetC1|UCSLAM.NeffOverN|UCSLAM.DepthBackend)' \
-  configs/d455/d455_mono_inertial.yaml
+grep -E '^UCSLAM.(PriorNet|LogBias|SigmaNetC0|SigmaNetC1|NeffOverN|DepthBackend)' configs/d455/d455_mono_inertial.yaml
 ```
 
-**Check.** The held-out "inside 1 sigma" in the printed table is near 0.68, and the bias is stable between rooms. The mono file has `UCSLAM.PriorNet: 1`, the four constants and `UCSLAM.DepthBackend: "torch-fp32"`.
+**Check.** Held-out "inside 1 sigma" near 0.68, bias stable between rooms, `PriorNet: 1`, `DepthBackend: "torch-fp32"`.
 
 ## 11 Mono test
 
@@ -374,59 +299,43 @@ grep -E '^(UCSLAM.PriorNet|UCSLAM.LogBias|UCSLAM.SigmaNetC0|UCSLAM.SigmaNetC1|UC
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=mono imu_chip:=bmi055
 ```
 
-The depth node starts on the laptop GPU with the backend of the settings. Mono settles after 76 s of map time, so keep moving. The depth node logs a line every 10 s.
+Mono settles after 76 s of map time, so keep moving. Then run the loop test of section 9.
 
-| Check | Expected |
+| Check | Pass |
 |---|---|
-| `depth_pushed` vs `depth_requests` in the status | close to each other |
-| `depth_refused` | 0. Otherwise the domain or backend differs from the settings |
+| `depth_pushed` vs `depth_requests` | close |
+| `depth_refused` | 0 |
 | depth node `failed` | 0 |
-| depth node `net_ms_p50` | write it down, the first laptop timing |
-| `nvidia-smi` | GPU memory left on the 8 GB card |
+| depth node `net_ms_p50` | write it down |
+| `nvidia-smi` | GPU memory left (8 GB on the 5060 Laptop GPU) |
 
-Then run the 5 minute loop of section 9 in mono mode. If `depth_pushed` stays far below `depth_requests`, the depth comes too late. A faster backend (`torch-fp16`) needs its own fit, so run section 10 again with `--backend torch-fp16`.
+If `depth_pushed` stays far below `depth_requests`, the depth comes too late. `torch-fp16` is faster but needs its own fit (section 10 with `--backend torch-fp16`).
 
 ---
 
-## 12 Ground station of the UAV
+## 12 After a run
 
-The laptop also works with the Jetson. Those steps are in runUAV.md, sections 2 (QGroundControl), 14 (SSH and tmux), 16.2 (QGroundControl over Wi-Fi) and 24 (copy the runs). During flights stop the `ucslam` container, or at least keep it on domain 43. Never subscribe to images over Wi-Fi.
+- Ctrl-C once in the launch shell, wait up to a minute. Trajectories go to `~/ucslam_out`, bags to `~/ucslam_bags`.
+- Run `ucslam_own` on the host while the container runs.
+- Delete bags you do not need (`du -sh ~/ucslam_bags`, `docker system df`).
+- With the UAV, the laptop is the ground station (runUAV.md sections 14 and 24). Stop the `ucslam` container during flights.
 
-## 13 After a run
+## 13 Troubleshooting
 
-- Press Ctrl-C once in the launch shell and wait up to a minute. `slam_node` saves `f_ucslam.txt`, `kf_ucslam.txt` and the settings to `~/ucslam_out` on the host. Bags are in `~/ucslam_bags`.
-- Give the files written in the container back to your user.
+| Symptom | Fix |
+|---|---|
+| `could not select device driver "" with capabilities: [[gpu]]` | NVIDIA container toolkit (section 1) |
+| `no kernel image is available`, GPU not supported | torch without `sm_120`, check section 3 |
+| `name "/ucslam" is already in use` | `docker rm -f ucslam` |
+| `ros2 topic list` empty in a second shell | open it with `ucslam_sh` |
+| `rs-enumerate-devices` lists nothing | USB 3 port, plug in before `ucslam_up` |
+| `frames` grows slower than 30 per second | section 2, charger, performance profile |
+| no viewer window | `xhost +local:root`, check `echo $DISPLAY` |
+| stays at `waiting for IMU initialization` | move more, Kalibr |
+| launch stops and names the backend | leave `backend:=` empty |
+| `Permission denied` in `~/ucslam` | `ucslam_own` |
 
-```bash
-sudo chown -R $USER: ~/ucslam_out ~/ucslam_bags ~/ucslam/configs/d455 ~/ucslam/data \
-  ~/ucslam/third_party/ORB_SLAM3/Vocabulary
-```
+## 14 Sources
 
-- Check the disk with `du -sh ~/ucslam_bags` and `docker system df`. Delete the bags you do not need.
-- `exit` ends the container. The build stays in the volume (`docker volume rm ucslam_build` deletes it).
-
-## 14 Troubleshooting
-
-| Symptom | Likely cause | Fix |
-|---|---|---|
-| `could not select device driver "" with capabilities: [[gpu]]` | no NVIDIA container toolkit | section 1 |
-| `no kernel image is available`, or torch says the GPU is not supported | torch without `sm_120` | the image needs cu128 wheels (section 3) |
-| `name "/ucslam" is already in use` | an old container | `docker rm -f ucslam` |
-| `ros2 topic list` empty in the second shell | shell opened with `docker run` | open it with `ucslam_sh` |
-| `rs-enumerate-devices` lists nothing | camera plugged after the start, USB 2 port or cable | replug into a USB 3 port, start the container again |
-| no IMU topic | wrong chip | section 7 |
-| `frames` grows slower than 30 per second | DDS drops images, laptop on battery | section 2, charger and performance profile |
-| `track_ms_p90` above 33 ms | CPU throttles, viewer on | charger, `viewer:=false`, close other programs |
-| no viewer window | no X access | `xhost +local:root`, then `echo $DISPLAY` in the container |
-| status stays at `waiting for IMU initialization` | too little motion, wrong extrinsics | move more, Kalibr (section 8) |
-| launch stops at start and names the backend | `backend:=` differs from `UCSLAM.DepthBackend` | leave `backend:=` empty |
-| `depth_refused` grows | domain or backend differs from the settings | section 10 |
-| `Permission denied` on files in `~/ucslam` | written as root in the container | section 13 |
-
-## 15 Sources
-
-- [ros/README.md](ros/README.md), the nodes, launch arguments, status keys and depth backends. [runUAV.md](runUAV.md), the Jetson and the flights.
-- [NVIDIA container toolkit install guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
-- [Fast DDS 2.6 shared-memory transport](https://fast-dds.docs.eprosima.com/en/2.6.x/fastdds/transport/shared_memory/shared_memory.html), the version of ROS 2 Humble.
-- [librealsense Linux packages](https://github.com/realsenseai/librealsense/blob/master/doc/distribution_linux.md).
-- [Depth Anything V2 Metric Indoor Base](https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Indoor-Base-hf), the depth network.
+- [ros/README.md](ros/README.md), launch arguments, status keys, depth backends.
+- [NVIDIA container toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), [Fast DDS 2.6 shared memory](https://fast-dds.docs.eprosima.com/en/2.6.x/fastdds/transport/shared_memory/shared_memory.html), [librealsense Linux](https://github.com/realsenseai/librealsense/blob/master/doc/distribution_linux.md), [Depth Anything V2 Metric Indoor Base](https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Indoor-Base-hf).
