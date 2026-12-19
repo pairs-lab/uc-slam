@@ -116,7 +116,7 @@ If the library was built with another OpenCV, rebuild the library. Do not pass a
 
 ### Launch arguments of ucslam.launch.py
 
-`ros2 launch ucslam_ros ucslam.launch.py --show-args` lists all 42. Defaults keep the behaviour of the first version.
+`ros2 launch ucslam_ros ucslam.launch.py --show-args` lists all 45. Defaults keep the behaviour of the first version.
 
 | Group | Arguments [default] |
 |---|---|
@@ -124,6 +124,7 @@ If the library was built with another OpenCV, rebuild the library. Do not pass a
 | Topics | `image_topic` [/cam0/image_raw], `image_right_topic` [/cam1/image_raw], `imu_topic` [/imu0], `stereo` [false] |
 | Depth | `depth` [live: depth_node answers each keyframe. file: the depth cache under `depth_dir`. off: no depth_node and no depth prior], `depth_dir`, `domain` [euroc], `view` [camera], `tumvi_seq_dir`, `device` [cuda], `backend` [torch-fp32], `engine` [''], `model` ['': the default of the depth config], `warmup_width`, `warmup_height` [0], `max_age_s` [5.0], `depth_wait_ms` [2000.0], `dpp_defer_max_kfs` [0], `dpp_wait_ms` [0.0] |
 | Tracking | `frame_drop` [oldest, or none for bags], `frame_queue` [3], `clahe` [false], `viewer` [false], `publish_points` [false] |
+| Display | `rviz` [false: no RViz. true: RViz with `publish_points` and `publish_map` on], `rviz_config` [rviz/ucslam.rviz], `publish_map` [false] |
 | IMU | `imu_wait_ms` [50.0], `imu_time_offset` [0.0 s], `imu_fill_gap_ms` [0.0: off], `imu_fill_period_ms` [5.0], `imu_fill_max_ms` [1000.0], `imu_qos_reliable` [false] |
 | Images | `image_qos_reliable` [false] |
 | Output | `publish_tf` [true], `map_frame` [map], `body_frame` [imu], `pose_std_m` [0.01], `pose_std_rad` [0.01], `use_sim_time` [false] |
@@ -153,7 +154,7 @@ An engine has a fixed input size: 848x480 images give 518x910, 640x480 give 518x
 
 ### RealSense D455: ucslam_d455.launch.py
 
-One launch starts the RealSense driver, UC-SLAM, optionally the PX4 bridge and a bag. `ros2 launch ucslam_ros ucslam_d455.launch.py --show-args` lists all 47. It needs `UCSLAM_REPO` and `realsense2_camera` 4.54 or newer.
+One launch starts the RealSense driver, UC-SLAM, optionally the PX4 bridge and a bag. `ros2 launch ucslam_ros ucslam_d455.launch.py --show-args` lists all 50. It needs `UCSLAM_REPO` and `realsense2_camera` 4.54 or newer.
 
 | `mode:=` | Streams | UC-SLAM | Settles after |
 |---|---|---|---|
@@ -188,11 +189,13 @@ The stereo settings file uses `Camera.type: "PinHole"` with zero distortion and 
 | `~pose` | geometry_msgs/PoseStamped | out |
 | tf `map_frame` to `body_frame` | the IMU pose | out |
 | `~tracked_points` | sensor_msgs/PointCloud2, with `publish_points` | out |
+| `~path` | nav_msgs/Path, the keyframes of the current map and the current pose, with `publish_map` (ROS 2 only), once per second, transient local | out |
+| `~map_points` | sensor_msgs/PointCloud2, every point of the current map, with `publish_map` (ROS 2 only), once per second, transient local | out |
 | `~status` | diagnostic_msgs/DiagnosticArray, 1 Hz | out |
 | `~reset`, `~reset_active_map` | std_srvs/Trigger | service |
 | `~localization_mode` | std_srvs/SetBool | service |
 
-Main `slam_node` parameters (defaults in brackets): `vocabulary`, `settings`, `output_dir`, `stereo` [false], `frame_drop` [oldest: drop the oldest frame when tracking falls behind. none: track every frame, for bags], `frame_queue` [3], `imu_wait_ms` [50: wait for an IMU sample at or after each image], `imu_time_offset` [0 s, added to the IMU stamps], `imu_fill_gap_ms` [0: off], `imu_fill_period_ms` [5], `imu_fill_max_ms` [1000], `imu_qos_reliable` and `image_qos_reliable` [false], `clahe` [false], `depth_source` [live, file or off], `depth_dir`, `depth_backend` [torch-fp32], `depth_wait_ms` [2000], `dpp_wait_ms` [0], `dpp_defer_max_kfs` [0], `map_frame` [map], `body_frame` [imu], `publish_tf` [true], `publish_points` [false], `pose_std_m` and `pose_std_rad` [0.01], `trajectory_name` [ucslam], `viewer` [false]. The fill parameters, the QoS parameters, `depth_source` off and the backend check are ROS 2 only.
+Main `slam_node` parameters (defaults in brackets): `vocabulary`, `settings`, `output_dir`, `stereo` [false], `frame_drop` [oldest: drop the oldest frame when tracking falls behind. none: track every frame, for bags], `frame_queue` [3], `imu_wait_ms` [50: wait for an IMU sample at or after each image], `imu_time_offset` [0 s, added to the IMU stamps], `imu_fill_gap_ms` [0: off], `imu_fill_period_ms` [5], `imu_fill_max_ms` [1000], `imu_qos_reliable` and `image_qos_reliable` [false], `clahe` [false], `depth_source` [live, file or off], `depth_dir`, `depth_backend` [torch-fp32], `depth_wait_ms` [2000], `dpp_wait_ms` [0], `dpp_defer_max_kfs` [0], `map_frame` [map], `body_frame` [imu], `publish_tf` [true], `publish_points` [false], `publish_map` [false], `pose_std_m` and `pose_std_rad` [0.01], `trajectory_name` [ucslam], `viewer` [false]. The fill parameters, the QoS parameters, `depth_source` off and the backend check are ROS 2 only.
 
 Main `depth_node` parameters: `domain` [euroc], `backend` [torch-fp32, or torch-fp16, trt-fp16, trt-fp32], `engine` [TensorRT engine for trt-*, relative paths from the repository], `model` [the model of `configs/default.yaml`], `device` [cuda], `view` [camera, or tumvi], `max_age_s` [5: older requests are dropped], `warmup_width` and `warmup_height` [0: warm up on the first request. Required by trt-*]. Every 10 s it logs `served`, `dropped_old`, `dropped_full`, `failed`, `waiting`, `net_ms_p50` and `net_ms_p99`.
 
@@ -240,12 +243,13 @@ See [runUAV.md](../runUAV.md). It replaces the Jetson notes of earlier versions 
 | ROS 2 replays after the node changes (IMU fill, guard, latency), depth cache | done, N=1 each, on a heavily loaded host (load 25 to 60): keyframe ATE 5.56 and 3.63 cm (fill on), later 9.90 cm with one tracking loss. Not an accuracy check |
 | ROS 2 replay through `px4_bridge`, EuRoC MH_01 | done, N=1 each, loaded host: no pose before `~status` OK, z up (tilt 0.8 deg), no NaN, keyframe ATE 7.07 cm (`frame_drop` none) and 3.95 cm (oldest). Images lost in DDS (`rmem_max` 212992): output 17 to 18.5 Hz, gaps up to 0.7 s, 1 reset per run. Latency p50 106 ms, p90 198 ms (oldest), not valid for an Orin |
 | `UCSLAM.DepthBackend` check | done: mismatch refused by `slam_node` and by `ucslam_d455.launch.py`, match and missing key start |
-| Launch files `--show-args` | done: 42, 49 and 12 arguments |
+| Launch files `--show-args` | done: 45, 50 and 12 arguments |
 | `ucslam_px4` unit tests (`colcon test`) | done: 27 tests, 0 failures. Synthetic live checks done |
 | `ucslam_px4` with MAVROS and PX4 (SITL or hardware) | not run |
 | TensorRT backends (x86, TensorRT 10.3, Python builder) | done: default engine parity p99 0.0093 to 0.0096 (pass), plain FP16 0.0220 on OpenLORIS office1-1 (fail). trt-* not run inside the ROS node |
 | `trtexec` engine build, TensorRT 8.6 | not run |
 | D455 tools (`make_d455_settings.py`, `fit_depth_constants.py`) | unit tests. The fit reproduced the paper's OpenLORIS constants with XFeat (log bias 0.1530 vs 0.1532). trt-* fits not run |
+| `rviz:=true`, full EuRoC MH_01 stereo replay, depth off, rate 1.0, RTX 5060 laptop | done, N=1: all 3682 images tracked, `~path` equals the saved keyframes (median 0 mm, max 7.6 mm), keyframe ATE 3.43 cm, tracking p90 22.9 ms |
 | Real D455, live camera | not run |
 | Stereo-inertial tracking of `slam_node`, EuRoC MH_01 replay, depth off, `image_qos_reliable` | done, N=1 each, loaded host: at bag rate 0.25 every frame tracked, no map reset, keyframe ATE 4.12 cm (the plain `stereo_inertial_euroc` runner with the same settings: 4.83 cm, no reset). At bag rate 0.5 the CPU could not keep up, images were lost and the map reset 7 times. Not run on D455 data |
 | Full catkin build and ROS 1 replay | to do |

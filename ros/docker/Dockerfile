@@ -57,6 +57,10 @@ RUN echo "numpy<2" > /opt/pip-constraints.txt \
       assert numpy.__version__.startswith('1.'), numpy.__version__; \
       print('versions', numpy.__version__, torch.__version__, torch.version.cuda, transformers.__version__, cv2.__version__)"
 
+# RViz for rviz:=true of the launch files. After torch, so that adding it does not download torch again.
+RUN apt-get update && apt-get install -y --no-install-recommends ros-humble-rviz2 fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
+
 # The repository is mounted at /ws/ucslam (read only), the build volume at /ws/build. The model weights come
 # from a mounted Hugging Face cache, so the robot needs no internet.
 ENV UCSLAM_REPO=/ws/ucslam HF_HOME=/opt/hf HF_HUB_OFFLINE=1 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \

@@ -4,7 +4,8 @@
  *
  * In:  image (gray, color or yuv422, see image_convert.h), image_right (stereo only), imu, depth_prior (live depth
  *      from depth_node, not with depth_source off)
- * Out: ~/odom, ~/pose, tf map_frame -> body_frame, ~/tracked_points (optional), ~/status (1 Hz), depth_request
+ * Out: ~/odom, ~/pose, tf map_frame -> body_frame, ~/status (1 Hz), depth_request. Optional: ~/tracked_points
+ *      (publish_points), ~/path and ~/map_points (publish_map, 1 Hz of image time)
  * Services: ~/reset, ~/reset_active_map (std_srvs/Trigger), ~/localization_mode (std_srvs/SetBool)
  * See ros/README.md for the parameters.
  */
@@ -19,6 +20,7 @@
 #include <message_filters/sync_policies/exact_time.h>
 #include <message_filters/synchronizer.h>
 #include <nav_msgs/msg/odometry.hpp>
+#include <nav_msgs/msg/path.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
@@ -90,6 +92,8 @@ public:
         o.clahe = declare_parameter<bool>("clahe", false);
         publishPoints_ = declare_parameter<bool>("publish_points", false);
         o.collect_points = publishPoints_;
+        publishMap_ = declare_parameter<bool>("publish_map", false);
+        o.collect_map_s = publishMap_ ? 1.0 : 0.0;
         o.output_dir = declare_parameter<std::string>("output_dir", "");
         trajName_ = declare_parameter<std::string>("trajectory_name", "ucslam");
         mapFrame_ = declare_parameter<std::string>("map_frame", "map");
@@ -192,6 +196,13 @@ public:
         pubStatus_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>("~/status", reliable10);
         if(publishPoints_)
             pubPoints_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/tracked_points", rclcpp::QoS(1).best_effort());
+        if(publishMap_)
+        {
+            // Transient local: a display that starts late, or after the last image, still gets the latest map.
+            const rclcpp::QoS latched = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
+            pubPath_ = create_publisher<nav_msgs::msg::Path>("~/path", latched);
+            pubMap_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/map_points", latched);
+        }
         if(!depthOff_)
             pubRequest_ = create_publisher<ucslam_msgs::msg::DepthRequest>("depth_request", rclcpp::QoS(16).reliable());
         tfb_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
@@ -436,19 +447,8 @@ private:
             std::lock_guard<std::mutex> lock(mStatus_);
             latencyMs_.push_back(latencyMs);
         }
-        const Eigen::Quaternionf q = r.Twb.unit_quaternion();
         const Eigen::Vector3f p = r.Twb.translation();
-
-        geometry_msgs::msg::PoseStamped ps;
-        ps.header.stamp = ToStamp(r.stamp_ns);
-        ps.header.frame_id = mapFrame_;
-        ps.pose.position.x = p.x();
-        ps.pose.position.y = p.y();
-        ps.pose.position.z = p.z();
-        ps.pose.orientation.x = q.x();
-        ps.pose.orientation.y = q.y();
-        ps.pose.orientation.z = q.z();
-        ps.pose.orientation.w = q.w();
+        const geometry_msgs::msg::PoseStamped ps = ToPose(r.Twb, r.stamp_ns);
         pubPose_->publish(ps);
 
         nav_msgs::msg::Odometry od;
@@ -478,24 +478,56 @@ private:
         }
 
         if(publishPoints_)
+            pubPoints_->publish(ToCloud(ps.header, r.points));
+        if(publishMap_ && r.has_map)
         {
-            sensor_msgs::msg::PointCloud2 pc;
-            pc.header = ps.header;
-            sensor_msgs::PointCloud2Modifier mod(pc);
-            mod.setPointCloud2FieldsByString(1, "xyz");
-            mod.resize(r.points.size());
-            if(!r.points.empty())
-            {
-                sensor_msgs::PointCloud2Iterator<float> x(pc, "x"), y(pc, "y"), z(pc, "z");
-                for(size_t i = 0; i < r.points.size(); i++, ++x, ++y, ++z)
-                {
-                    *x = r.points[i].x();
-                    *y = r.points[i].y();
-                    *z = r.points[i].z();
-                }
-            }
-            pubPoints_->publish(pc);
+            pubMap_->publish(ToCloud(ps.header, r.map_points));
+            // The keyframes as they are now, so the path follows every loop closure. It ends at the current pose.
+            nav_msgs::msg::Path path;
+            path.header = ps.header;
+            path.poses.reserve(r.keyframes.size() + 1);
+            for(size_t i = 0; i < r.keyframes.size(); i++)
+                path.poses.push_back(ToPose(r.keyframes[i].second, (int64_t)std::llround(r.keyframes[i].first * 1e9)));
+            path.poses.push_back(ps);
+            pubPath_->publish(path);
         }
+    }
+
+    geometry_msgs::msg::PoseStamped ToPose(const Sophus::SE3f& T, int64_t stamp_ns) const
+    {
+        const Eigen::Quaternionf q = T.unit_quaternion();
+        const Eigen::Vector3f p = T.translation();
+        geometry_msgs::msg::PoseStamped ps;
+        ps.header.stamp = ToStamp(stamp_ns);
+        ps.header.frame_id = mapFrame_;
+        ps.pose.position.x = p.x();
+        ps.pose.position.y = p.y();
+        ps.pose.position.z = p.z();
+        ps.pose.orientation.x = q.x();
+        ps.pose.orientation.y = q.y();
+        ps.pose.orientation.z = q.z();
+        ps.pose.orientation.w = q.w();
+        return ps;
+    }
+
+    static sensor_msgs::msg::PointCloud2 ToCloud(const std_msgs::msg::Header& header, const std::vector<Eigen::Vector3f>& pts)
+    {
+        sensor_msgs::msg::PointCloud2 pc;
+        pc.header = header;
+        sensor_msgs::PointCloud2Modifier mod(pc);
+        mod.setPointCloud2FieldsByString(1, "xyz");
+        mod.resize(pts.size());
+        if(!pts.empty())
+        {
+            sensor_msgs::PointCloud2Iterator<float> x(pc, "x"), y(pc, "y"), z(pc, "z");
+            for(size_t i = 0; i < pts.size(); i++, ++x, ++y, ++z)
+            {
+                *x = pts[i].x();
+                *y = pts[i].y();
+                *z = pts[i].z();
+            }
+        }
+        return pc;
     }
 
     void OnTimer()
@@ -588,7 +620,7 @@ private:
 
     std::unique_ptr<ucslam_node::NodeCore> core_;
     std::string mapFrame_, bodyFrame_, trajName_, domain_, backend_;
-    bool publishTf_ = true, publishPoints_ = false, stereo_ = false, depthOff_ = false;
+    bool publishTf_ = true, publishPoints_ = false, publishMap_ = false, stereo_ = false, depthOff_ = false;
     double poseStdM_ = 0.01, poseStdRad_ = 0.01;
     std::atomic<bool> stopping_{false}, warnedDomain_{false}, warnedFormat_{false};
     std::atomic<unsigned long> refusedPriors_{0}, badImages_{0};
@@ -597,7 +629,8 @@ private:
     rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pubOdom_;
     rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr pubPose_;
     rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr pubStatus_;
-    rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubPoints_;
+    rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubPoints_, pubMap_;
+    rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pubPath_;
     rclcpp::Publisher<ucslam_msgs::msg::DepthRequest>::SharedPtr pubRequest_;
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr subImu_;
     rclcpp::Subscription<Image>::SharedPtr subImage_;

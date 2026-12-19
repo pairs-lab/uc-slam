@@ -15,7 +15,7 @@ Each step ends with a **Check**. Do not go on until it passes.
 |---|---|
 | GPU inside Docker | done on the RTX 5060 Laptop GPU, compute capability 12.0 |
 | image and build | done on the laptop |
-| MH_01 replay with the viewer | first 45 s at real-time speed on the laptop, all 891 images tracked. Full replay only on the x86 desktop |
+| MH_01 replay with RViz | done on the laptop at real-time speed, all 3682 images tracked, keyframe ATE 3.43 cm, one run |
 | live D455 | not run |
 
 ## 1 Laptop check
@@ -168,7 +168,7 @@ Start UC-SLAM with the live view.
 ```bash
 ros2 launch ucslam_ros ucslam.launch.py settings:=/ws/ucslam/configs/euroc_stereo_inertial.yaml \
   stereo:=true depth:=off output_dir:=/root/ucslam_out/MH_01_stereo \
-  use_sim_time:=true frame_drop:=none image_qos_reliable:=true viewer:=true
+  use_sim_time:=true frame_drop:=none image_qos_reliable:=true rviz:=true
 ```
 
 In a second shell (`ucslam_sh`), play the bag at real-time speed. It takes 3 min 4 s. SPACE pauses it.
@@ -177,12 +177,12 @@ In a second shell (`ucslam_sh`), play the bag at real-time speed. It takes 3 min
 ros2 bag play /root/ucslam_bags/MH_01_easy --rate 1.0 --clock 200
 ```
 
-| Window | Shows |
+| Live view | Shows |
 |---|---|
-| `ORB-SLAM3: Current Frame` | the left camera video with the tracked points in green |
-| `ORB-SLAM3: Map Viewer` | the 3D map, the keyframes in blue and the camera in green |
+| `rviz:=true` | RViz with the video, the map in white, the tracked points in red, the keyframe path in blue and the current pose as axes |
+| `viewer:=true` | the two ORB-SLAM3 windows, the video with the tracked points drawn on it and the 3D map |
 
-When the bag ends by itself, press Ctrl-C once in the launch shell and wait. With the viewer on, `slam_node` then ends with `exit code -11`. The trajectory files are already saved, so ignore it.
+Both can run together. When the bag ends by itself, press Ctrl-C once in the launch shell and wait.
 
 | Check | Pass |
 |---|---|
@@ -190,7 +190,7 @@ When the bag ends by itself, press Ctrl-C once in the launch shell and wait. Wit
 | map resets after the IMU initialization | none. Resets before it are normal |
 | `~/ucslam_out/MH_01_stereo` on the host | `f_ucslam.txt` and `kf_ucslam.txt` |
 
-If images are lost, play at `--rate 0.5` or use `viewer:=false`. No loss then means the CPU is the limit (section 1).
+If images are lost, play at `--rate 0.5` or without the live view. No loss then means the CPU is the limit (section 1).
 
 ---
 
@@ -249,7 +249,7 @@ grep -E '^(Camera.type|Camera.width|Camera.height|Camera.fps|IMU.Frequency|UCSLA
 ## 9 Stereo loop test
 
 ```bash
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi055 viewer:=true
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi055 rviz:=true
 ```
 
 In a second shell
@@ -267,7 +267,7 @@ Move the camera until the status reads `tracking`. Mark a start point and read t
 | `settling` | false after about 16 s of motion |
 | `frames` | grows about 30 per second |
 | `imu_short_frames`, `bad_images` | 0 |
-| `track_ms_p90` | below 33 ms. Else `viewer:=false` |
+| `track_ms_p90` | below 33 ms. Else no live view |
 | `latency_ms_p90` | positive, below 200 ms |
 | second read minus first read | a few cm |
 
@@ -341,8 +341,9 @@ If `depth_pushed` stays far below `depth_requests`, the depth comes too late. `t
 | `ros2 topic list` empty in a second shell | open it with `ucslam_sh` |
 | `rs-enumerate-devices` lists nothing | USB 3 port, plug in before `ucslam_up` |
 | `frames` grows slower than 30 per second | section 2, charger, performance profile |
-| `exit code -11` after Ctrl-C with `viewer:=true` | ignore it, the trajectory files are saved (section 6) |
-| no viewer window | `xhost +local:root`, check `echo $DISPLAY` |
+| `exit code -11` after Ctrl-C with `viewer:=true` | ignore it, the trajectory files are saved |
+| `package 'rviz2' not found` | build the image and the workspace again (sections 3 and 5) |
+| no RViz or viewer window | `xhost +local:root`, check `echo $DISPLAY` |
 | stays at `waiting for IMU initialization` | move more, Kalibr |
 | launch stops and names the backend | leave `backend:=` empty |
 | `Permission denied` in `~/ucslam` | `ucslam_own` |

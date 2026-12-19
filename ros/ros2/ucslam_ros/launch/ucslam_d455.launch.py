@@ -83,6 +83,7 @@ ARGS = [
     ("frame_queue", "3", "frames waiting for tracking, the oldest is dropped beyond"),
     ("publish_tf", "true", "UC-SLAM broadcasts the tf map -> imu"),
     ("viewer", "false", "Pangolin viewer"),
+    ("rviz", "false", "start RViz with the video, path and map"),
     ("trajectory_name", "ucslam", "saved files f_<name>.txt and kf_<name>.txt"),
     ("use_sim_time", "false", "UC-SLAM nodes use /clock (replays). The camera is never started with it"),
     ("camera", "true", "start the RealSense driver. false: the topics come from a bag replay"),
@@ -280,7 +281,7 @@ def _setup(context):
              "imu_time_offset": v["imu_time_offset"], "imu_wait_ms": v["imu_wait_ms"],
              "image_qos_reliable": v["image_qos_reliable"], "imu_qos_reliable": v["imu_qos_reliable"],
              "depth_wait_ms": v["depth_wait_ms"], "dpp_defer_max_kfs": v["dpp_defer_max_kfs"],
-             "dpp_wait_ms": v["dpp_wait_ms"], "publish_tf": v["publish_tf"], "viewer": v["viewer"],
+             "dpp_wait_ms": v["dpp_wait_ms"], "publish_tf": v["publish_tf"], "viewer": v["viewer"], "rviz": v["rviz"],
              "trajectory_name": v["trajectory_name"], "use_sim_time": v["use_sim_time"]}
         if depth == "live" and size[0] and size[1]:
             u.update({"warmup_width": str(size[0]), "warmup_height": str(size[1])})

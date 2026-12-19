@@ -43,6 +43,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -214,6 +215,8 @@ struct Options
     bool clahe = false;                   // CLAHE(3.0, 8x8) before tracking, as the TUM-VI benchmark examples do.
                                           // The depth request keeps the raw image, like the depth cache
     bool collect_points = false;          // fill Result::points with the map points of the tracked frame
+    double collect_map_s = 0.0;           // fill Result::map_points and keyframes every this many seconds of image
+                                          // time, for display. 0: off
     std::string output_dir;               // where Stop() saves the trajectories. The node also chdirs there
 };
 
@@ -231,6 +234,9 @@ struct Result
     Sophus::SE3f Twb;                     // body (IMU) in the world: Twc * Tbc^-1
     double track_ms = 0.0;
     std::vector<Eigen::Vector3f> points;  // world positions of the tracked map points (collect_points only)
+    bool has_map = false;                 // map_points and keyframes are filled (collect_map_s only)
+    std::vector<Eigen::Vector3f> map_points;                 // every point of the current map
+    std::vector<std::pair<double, Sophus::SE3f> > keyframes; // stamp and Twb of its keyframes, in time order
 };
 
 struct Counters
@@ -495,12 +501,23 @@ private:
             r.imu_initialized = r.time_from_imu_init > 0.0;
             r.map_changed = system_->MapChanged();
             r.Twb = r.Tcw.inverse() * Tbc_.inverse();
-            if(opt_.collect_points)
+            const bool mapDue = opt_.collect_map_s > 0.0 && r.imu_initialized && std::fabs(t - lastMapT_) >= opt_.collect_map_s;
+            if(opt_.collect_points || mapDue)
             {
                 const std::vector<ORB_SLAM3::MapPoint*> vMP = system_->GetTrackedMapPoints();
+                ORB_SLAM3::Map* map = NULL;
                 for(size_t i = 0; i < vMP.size(); i++)
                     if(vMP[i] && !vMP[i]->isBad())
-                        r.points.push_back(vMP[i]->GetWorldPos());
+                    {
+                        map = vMP[i]->GetMap();
+                        if(opt_.collect_points)
+                            r.points.push_back(vMP[i]->GetWorldPos());
+                    }
+                if(mapDue && map)
+                {
+                    CollectMap(map, r);
+                    lastMapT_ = t;
+                }
             }
             counters.frames++;
             lastT = t;
@@ -508,6 +525,25 @@ private:
             if(onResult_)
                 onResult_(r);
         }
+    }
+
+    // The map of the tracked points, read between two frames. The base system never frees map points or keyframes.
+    static void CollectMap(ORB_SLAM3::Map* map, Result& r)
+    {
+        const std::vector<ORB_SLAM3::MapPoint*> vMP = map->GetAllMapPoints();
+        r.map_points.reserve(vMP.size());
+        for(size_t i = 0; i < vMP.size(); i++)
+            if(vMP[i] && !vMP[i]->isBad())
+                r.map_points.push_back(vMP[i]->GetWorldPos());
+        const std::vector<ORB_SLAM3::KeyFrame*> vKF = map->GetAllKeyFrames();
+        r.keyframes.reserve(vKF.size());
+        for(size_t i = 0; i < vKF.size(); i++)
+            if(vKF[i] && !vKF[i]->isBad())
+                r.keyframes.push_back(std::make_pair(vKF[i]->mTimeStamp, vKF[i]->GetImuPose()));
+        std::sort(r.keyframes.begin(), r.keyframes.end(),
+                  [](const std::pair<double, Sophus::SE3f>& a, const std::pair<double, Sophus::SE3f>& b)
+                  { return a.first < b.first; });
+        r.has_map = true;
     }
 
     void HandleServices()
@@ -529,6 +565,7 @@ private:
     ResultCallback onResult_;
     DepthRequestCallback onDepthRequest_;
     std::thread worker_;
+    double lastMapT_ = -1e300;            // image stamp of the last CollectMap, worker only
     std::atomic<bool> stop_{false};
     bool stopped_ = false;
     std::atomic<bool> resetRequested_{false}, resetMapRequested_{false};

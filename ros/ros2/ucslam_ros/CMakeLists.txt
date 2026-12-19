@@ -92,7 +92,7 @@ target_link_libraries(slam_node
 set_target_properties(slam_node PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 install(TARGETS slam_node DESTINATION lib/${PROJECT_NAME})
-install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY launch rviz DESTINATION share/${PROJECT_NAME})
 # Every script, so a new one needs no edit here. Rerun cmake (colcon build) after adding one.
 file(GLOB UCSLAM_ROS_SCRIPTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/*.py")
 install(PROGRAMS ${UCSLAM_ROS_SCRIPTS} DESTINATION lib/${PROJECT_NAME})

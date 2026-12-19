@@ -10,6 +10,7 @@ output_dir, which can take up to a minute, so the SIGTERM timeout is raised to 1
 """
 import os
 
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction, Shutdown
 from launch.substitutions import LaunchConfiguration
@@ -46,6 +47,9 @@ ARGS = [
     ("clahe", "false", "CLAHE before tracking, as the TUM-VI benchmark examples"),
     ("viewer", "false", "Pangolin viewer"),
     ("publish_points", "false", "publish ~/tracked_points"),
+    ("publish_map", "false", "publish ~/path (keyframes) and ~/map_points (the whole map) once per second"),
+    ("rviz", "false", "start RViz, with publish_points and publish_map on"),
+    ("rviz_config", os.path.join(get_package_share_directory("ucslam_ros"), "rviz", "ucslam.rviz"), "RViz config"),
     ("publish_tf", "true", "broadcast the tf map_frame -> body_frame"),
     ("map_frame", "map", "frame of the published pose"),
     ("body_frame", "imu", "child frame of the published pose: the IMU body of the settings"),
@@ -72,6 +76,7 @@ def _nodes(context):
     v = {n: LaunchConfiguration(n).perform(context) for n, _, _ in ARGS}
     flag = lambda n: v[n].strip().lower() == "true"  # noqa: E731
     sim = flag("use_sim_time")
+    rviz = flag("rviz")
     if v["depth"] not in ("live", "file", "off"):
         raise RuntimeError(f"launch argument depth must be live, file or off, got {v['depth']!r}")
 
@@ -81,7 +86,8 @@ def _nodes(context):
             "vocabulary": v["vocabulary"], "settings": v["settings"], "output_dir": v["output_dir"],
             "stereo": flag("stereo"), "viewer": flag("viewer"),
             "frame_drop": v["frame_drop"], "frame_queue": int(v["frame_queue"]),
-            "clahe": flag("clahe"), "publish_points": flag("publish_points"), "publish_tf": flag("publish_tf"),
+            "clahe": flag("clahe"), "publish_tf": flag("publish_tf"),
+            "publish_points": rviz or flag("publish_points"), "publish_map": rviz or flag("publish_map"),
             "imu_qos_reliable": flag("imu_qos_reliable"), "image_qos_reliable": flag("image_qos_reliable"),
             "map_frame": v["map_frame"], "body_frame": v["body_frame"],
             "pose_std_m": float(v["pose_std_m"]), "pose_std_rad": float(v["pose_std_rad"]),
@@ -113,6 +119,11 @@ def _nodes(context):
             p["model"] = v["model"]
         nodes.append(Node(package="ucslam_depth", executable="depth_node", name="depth_node", namespace="ucslam",
                           output="screen", parameters=[p]))
+    if rviz:
+        # The config shows /cam0/image_raw and the frame map, remapped here to the topic and frame of this run.
+        nodes.append(Node(package="rviz2", executable="rviz2", name="rviz2", output="log",
+                          arguments=["-d", v["rviz_config"], "-f", v["map_frame"]],
+                          remappings=[("/cam0/image_raw", v["image_topic"])], parameters=[{"use_sim_time": sim}]))
     return nodes
 
 
