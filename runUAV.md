@@ -72,7 +72,7 @@ Do not start part D before part A flies well. A shaky airframe and a new estimat
 
 | Part | Connects to | Note |
 |---|---|---|
-| X500 V2 frame, 4x 2216 KV920 motor, 4x BLHeli_S 20A ESC, 1045 props | ESC signals to `FMU PWM OUT` 1 to 4 | white signal wire up. `I/O PWM OUT` works too, but without DShot (section 3) |
+| X500 V2 frame, 4x 2216 KV920 motor, 4x BLHeli_S 20A ESC, 1045 props | ESC signals to pins 1 to 4 of the PWM board, its `PWM IN` cable to `FMU PWM OUT` | white signal wire up. `I/O PWM OUT` works too, but without DShot (section 3) |
 | Pixhawk 6C | centre of the top plate | arrow forward |
 | PM02 V3 power module | battery, `POWER1` | 5 V and battery readings |
 | GPS module of the kit | `GPS1` | buzzer and LED only. PX4 ignores its GPS and compass (section 4) |
@@ -261,9 +261,19 @@ Props off, disarmed. Switch the TX16S off, then on again.
 
 ### 7.1 Motor test
 
-**Props off. Say it out loud.** Battery in. **Vehicle Setup, Actuators**, switch Actuator Testing on and move each motor slider a little.
+**Props off. Say it out loud.**
 
-**Check.** Each motor spins at the position and in the direction of the table in section 1. Wrong position, move the ESC lead. Wrong direction, swap two of the three motor wires. The console equivalent is `actuator_test set -m 1 -v 0.1 -t 2` (motor 1, 10 %, 2 s). If nothing turns, the motors have no output (section 3, step 4).
+1. **Vehicle Setup, Actuators.** Actuator Testing off, so all sliders are down.
+2. Plug the battery in. USB feeds the Pixhawk only, not the motors. Listen to the ESCs.
+3. Switch Actuator Testing on and move one slider up slowly. Pull it down before you touch anything. A slider that stays up keeps its motor running.
+
+| Sound at battery in | Meaning |
+|---|---|
+| nothing | the ESCs have no power. Check the battery plug and the power distribution board |
+| three short tones only | the ESCs get no signal. The cable is in `I/O PWM OUT` instead of `FMU PWM OUT`, a plug is turned, or its pin is Disabled on the Actuators page |
+| three short tones, one low, one high | ready |
+
+**Check.** Each motor spins at the position and in the direction of the table in section 1. Wrong position, move the ESC lead. Wrong direction, swap two of the three motor wires. The console equivalent is `actuator_test set -m 1 -v 0.1 -t 2` (motor 1, 10 %, 2 s).
 
 ### 7.2 ESC calibration
 
@@ -1094,7 +1104,7 @@ mkdir -p $D && rsync -a uav:ucslam_out uav:ucslam_bags $D/
 | SA does not give the right mode | mode set in the wrong slot | slots 1, 4 and 6 (section 5.4) |
 | will not arm, no reason shown | safety switch turned on | `CBRK_IO_SAFETY` 22027 (section 4) |
 | will not arm, compass or GPS error | section 4 not applied | `SYS_HAS_MAG` 0, `EKF2_GPS_CTRL` 0, reboot |
-| motors beep but do not spin | no output assigned, or no ESC calibration | section 3 step 4, then section 7.2 |
+| the motors do not spin in the test | no battery, wrong PWM port, or no output assigned | the table of section 7.1, then section 7.2 |
 | one motor turns the wrong way | motor wires | swap two of the three |
 | jumping LIDAR readings, I2C errors | no capacitor, weak 5 V | 680 uF, then a separate BEC |
 | Altitude mode pumps | noisy range | `listener distance_sensor` on the ground and in the hand |
