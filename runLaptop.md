@@ -14,7 +14,8 @@ Each step ends with a **Check**. Do not go on until it passes.
 | Tested | Status |
 |---|---|
 | GPU inside Docker | done on the RTX 5060 Laptop GPU, compute capability 12.0 |
-| image, build, MH_01 replay | done on the x86 desktop, not yet on the laptop |
+| image and build | done on the laptop |
+| MH_01 replay with the viewer | first 45 s at real-time speed on the laptop, all 891 images tracked. Full replay only on the x86 desktop |
 | live D455 | not run |
 
 ## 1 Laptop check
@@ -32,7 +33,7 @@ powerprofilesctl set performance
 |---|---|
 | driver 570 or newer, open kernel module (`nvidia-driver-5xx-open`) | RTX 50 GPUs (compute capability 12.0) run only on it |
 | NVIDIA container toolkit | `--gpus all`. Install guide in section 14, then `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` |
-| 30 GB free | the image holds the CUDA torch, MH_01 takes about 3 GB, D455 bags grow at 24 to 61 MB/s |
+| 30 GB free | the image takes 14 GB, MH_01 and its bag 5 GB, D455 bags grow at 24 to 61 MB/s |
 | charger and the performance profile | on battery or `power-saver` the clocks drop and tracking falls behind the camera |
 
 **Check.** Compute capability `12.0`, `Open Kernel Module`, the GPU name inside Docker, `1`, 30 GB free.
@@ -154,24 +155,34 @@ The build stays in the volume `ucslam_build`. Run `build_ws.sh` again after ever
 
 ## 6 Replay test, EuRoC MH_01
 
-In the container
+Get the data, once. In the container
 
 ```bash
 cd /ws/ucslam
 python scripts/fetch_datasets.py --dataset euroc --sequences MH_01_easy --delete-archive
 ros2 run ucslam_ros asl_to_bag.py --seq data/euroc/MH_01_easy --out /root/ucslam_bags/MH_01_easy --stereo
-ros2 launch ucslam_ros ucslam.launch.py settings:=/ws/ucslam/configs/euroc_stereo_inertial.yaml \
-  stereo:=true depth:=off output_dir:=/root/ucslam_out/MH_01_stereo \
-  use_sim_time:=true frame_drop:=none image_qos_reliable:=true
 ```
 
-In a second shell (`ucslam_sh`)
+Start UC-SLAM with the live view.
 
 ```bash
-ros2 bag play /root/ucslam_bags/MH_01_easy --rate 0.5 --clock 200
+ros2 launch ucslam_ros ucslam.launch.py settings:=/ws/ucslam/configs/euroc_stereo_inertial.yaml \
+  stereo:=true depth:=off output_dir:=/root/ucslam_out/MH_01_stereo \
+  use_sim_time:=true frame_drop:=none image_qos_reliable:=true viewer:=true
 ```
 
-When the bag ends, press Ctrl-C once in the launch shell and wait.
+In a second shell (`ucslam_sh`), play the bag at real-time speed. It takes 3 min 4 s. SPACE pauses it.
+
+```bash
+ros2 bag play /root/ucslam_bags/MH_01_easy --rate 1.0 --clock 200
+```
+
+| Window | Shows |
+|---|---|
+| `ORB-SLAM3: Current Frame` | the left camera video with the tracked points in green |
+| `ORB-SLAM3: Map Viewer` | the 3D map, the keyframes in blue and the camera in green |
+
+When the bag ends by itself, press Ctrl-C once in the launch shell and wait. With the viewer on, `slam_node` then ends with `exit code -11`. The trajectory files are already saved, so ignore it.
 
 | Check | Pass |
 |---|---|
@@ -179,7 +190,7 @@ When the bag ends, press Ctrl-C once in the launch shell and wait.
 | map resets after the IMU initialization | none. Resets before it are normal |
 | `~/ucslam_out/MH_01_stereo` on the host | `f_ucslam.txt` and `kf_ucslam.txt` |
 
-Then play at `--rate 1.0`. Lost images at 1.0 but not at 0.5 mean the CPU is the limit (section 1).
+If images are lost, play at `--rate 0.5` or use `viewer:=false`. No loss then means the CPU is the limit (section 1).
 
 ---
 
@@ -330,6 +341,7 @@ If `depth_pushed` stays far below `depth_requests`, the depth comes too late. `t
 | `ros2 topic list` empty in a second shell | open it with `ucslam_sh` |
 | `rs-enumerate-devices` lists nothing | USB 3 port, plug in before `ucslam_up` |
 | `frames` grows slower than 30 per second | section 2, charger, performance profile |
+| `exit code -11` after Ctrl-C with `viewer:=true` | ignore it, the trajectory files are saved (section 6) |
 | no viewer window | `xhost +local:root`, check `echo $DISPLAY` |
 | stays at `waiting for IMU initialization` | move more, Kalibr |
 | launch stops and names the backend | leave `backend:=` empty |
