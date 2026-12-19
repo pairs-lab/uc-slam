@@ -1,0 +1,14 @@
+diff --git a/src/estimators/state/passthrough.cpp b/src/estimators/state/passthrough.cpp
+index da28e62..c342e29 100644
+--- a/src/estimators/state/passthrough.cpp
++++ b/src/estimators/state/passthrough.cpp
+@@ -333,6 +333,9 @@ void Passthrough::callbackPassthroughOdom(const nav_msgs::msg::Odometry::ConstSh
+     return;
+   }
+ 
++  // updateUavState() runs in the timer thread of the estimation manager and also uses prev_msg_
++  std::scoped_lock lock(mutex_update_uav_state_);
++
+   if (isInState(STARTED_STATE)) {
+ 
+     changeState(RUNNING_STATE);

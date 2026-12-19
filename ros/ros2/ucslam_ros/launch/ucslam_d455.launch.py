@@ -322,8 +322,9 @@ def _setup(context):
             topics += ["/ucslam/slam_node/odom", "/ucslam/slam_node/pose", "/ucslam/slam_node/status",
                        "/ucslam/depth_request", "/ucslam/depth_prior"]
         if flag("px4"):
-            topics += ["/ucslam/px4_bridge/status", "/mavros/vision_pose/pose", "/mavros/odometry/out",
-                       "/mavros/local_position/pose", "/mavros/state"]
+            # MAVROS runs in /mavros (its default) or /uav1/mavros (runUAV.md). Absent topics are not recorded.
+            topics += ["/ucslam/px4_bridge/status"] + [f"{ns}/mavros/{t}" for ns in ("", "/uav1") for t in (
+                "vision_pose/pose", "odometry/out", "local_position/pose", "state")]
         out = os.path.join(os.path.expanduser(v["bag_dir"]), f"d455_{mode}_{datetime.datetime.now():%Y%m%d_%H%M%S}")
         os.makedirs(os.path.dirname(out), exist_ok=True)
         actions.append(LogInfo(msg=f"ucslam_d455: recording {out}"))

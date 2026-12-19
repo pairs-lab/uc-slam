@@ -30,7 +30,7 @@ Holybro X500 V2 with a Pixhawk 6C, a Jetson Orin NX, a RealSense D455 and a Garm
 | Wi-Fi | laptop, Jetson | SSH with tmux, QGroundControl over TCP 5760 | C |
 | UART 2 Mbit/s | Jetson, Pixhawk `TELEM3` | MAVLink for MAVROS | C |
 
-No GPS is used. The GPS module stays plugged in only for its safety switch, buzzer and LED.
+No GPS is used. The GPS module stays plugged in only for its buzzer and LED.
 
 ### 0.2 Data flow
 
@@ -60,8 +60,10 @@ Do not start part D before part A flies well. A shaky airframe and a new estimat
 | Airframe steps | written from the PX4, Holybro, RadioMaster and Garmin docs. Not run on this vehicle |
 | UC-SLAM on the Jetson | tested on the x86 desktop and in the `ucslam:humble` container. Never on the Orin |
 | Stereo-inertial tracking | EuRoC replays on the desktop only. Never on D455 data |
-| Bridge, MAVROS, PX4 | unit tests and replays. Never with MAVROS or PX4. The `odometry` output never ran live |
-| pairs_uav_system on the Jetson | not tried (section 21) |
+| Bridge, MAVROS, PX4 | unit tests and replays, the `odometry` output included. Never with MAVROS or PX4 |
+| PX4 parameters and defaults | read in the source of 1.15.4, 1.16.0 and 1.18.0. Not tried on a vehicle |
+| pairs_uav_system on the Jetson | not tried. It needs the crash fix of section 21 |
+| Configs of section 22, paths of section 23.4 | flown in the pairs simulator on the laptop, without PX4 and without UC-SLAM |
 | Rate and latency | earlier desktop tests only. 17 to 18.5 Hz from a 20 Hz camera, latency p50 106 ms on a loaded machine. PX4 asks for 30 to 50 Hz |
 
 ---
@@ -70,13 +72,13 @@ Do not start part D before part A flies well. A shaky airframe and a new estimat
 
 | Part | Connects to | Note |
 |---|---|---|
-| X500 V2 frame, 4x 2216 KV920 motor, 4x BLHeli_S 20A ESC, 1045 props | ESC signals to PWM out 1 to 4 | white signal wire up |
+| X500 V2 frame, 4x 2216 KV920 motor, 4x BLHeli_S 20A ESC, 1045 props | ESC signals to `FMU PWM OUT` 1 to 4 | white signal wire up. `I/O PWM OUT` works too, but without DShot (section 3) |
 | Pixhawk 6C | centre of the top plate | arrow forward |
 | PM02 V3 power module | battery, `POWER1` | 5 V and battery readings |
-| GPS module of the kit | `GPS1` | safety switch, buzzer and LED only. PX4 ignores its GPS and compass (section 4) |
+| GPS module of the kit | `GPS1` | buzzer and LED only. PX4 ignores its GPS and compass (section 4) |
 | RadioMaster R81 | `RC` (SBUS) | black GND, red 5 V, yellow signal |
 | SiK radio pair | air side on `TELEM1`, ground side on the laptop USB | same band (433 or 915 MHz), shipped paired |
-| Garmin LIDAR-Lite v3 | `I2C` | 680 uF capacitor, section 8 |
+| Garmin LIDAR-Lite v3 | `I2C`, 5 V from a BEC | 680 uF capacitor, section 8 |
 | Jetson Orin NX | `TELEM3` over its UART (section 15) | powered from the flight battery through a regulator rated for its power mode |
 | RealSense D455 | Jetson USB 3 | rigid mount, short USB 3 cable, vibration damped. Its IMU is inside the camera |
 | 4S LiPo | power distribution board | the Jetson and the camera also draw from it |
@@ -96,7 +98,17 @@ PX4 numbers a quad X like this. You confirm it in section 7.
 
 ## Part A, airframe on the radio
 
-Laptop and Pixhawk only, no Jetson. **Props stay off until section 9.**
+Laptop and Pixhawk only, no Jetson. **Props stay off until section 9.** "USB" is a USB-C cable from the laptop to the USB-C port of the Pixhawk.
+
+| Step | Laptop to Pixhawk | Battery |
+|---|---|---|
+| firmware, airframe, sensors (3, 4) | USB | out |
+| binding the R81 (5.2) | not needed | in |
+| radio calibration and modes (5.3 to 5.5) | USB or SiK radio | in |
+| motor test (7.1) | USB or SiK radio | in |
+| ESC calibration (7.2) | USB | out, then in when QGroundControl asks |
+| LIDAR (8) | USB or SiK radio | in, it feeds the BEC |
+| flying (9) | SiK radio, cable removed | in |
 
 ## 2 QGroundControl on the laptop
 
@@ -116,13 +128,14 @@ Log out and in after `usermod`. ModemManager grabs serial ports and breaks the U
 
 ## 3 Firmware and airframe
 
-1. Connect the Pixhawk by USB, no battery.
+1. Connect the laptop to the Pixhawk with the USB-C cable, battery out.
 2. **Vehicle Setup, Firmware.** Unplug and replug the USB while the page is open. Pick **PX4 Pro**, stable release.
-3. **Vehicle Setup, Airframe.** Pick **Quadrotor x, Holybro 500 V2** (`SYS_AUTOSTART` 4019). If it is missing, pick **Holybro S500**. Apply and restart.
+3. **Vehicle Setup, Airframe.** Pick **Quadrotor x, Holybro X500 V2** (`SYS_AUTOSTART` 4019). Apply and restart.
+4. **Vehicle Setup, Actuators.** Give the four motors their outputs. The tab is **PWM AUX** for the `FMU PWM OUT` pins and **PWM MAIN** for `I/O PWM OUT`. Set outputs 1 to 4 to Motor 1 to Motor 4 and leave the other tab without motors. PX4 1.16 and newer set no outputs for this airframe. PX4 1.15 sets them on PWM MAIN.
 
 Choices on the first QGroundControl screens are PX4, Multi-Rotor and metric units.
 
-**Check.** The Summary page shows the firmware version. Write it down, because EKF defaults depend on it (section 17). **Vehicle Setup, Actuators** shows four motors in an X.
+**Check.** The Summary page shows the firmware version. Write it down, because some defaults depend on it. This guide was checked against 1.15.4, 1.16.0 and 1.18.0 (the newest stable release in December 2026). The Actuators page shows four motors in an X, each with an output.
 
 ## 4 No GPS, no compass, sensor calibration
 
@@ -134,7 +147,7 @@ Set in **Vehicle Setup, Parameters**, then reboot.
 | `SYS_HAS_MAG` | 0 | arming needs no compass |
 | `EKF2_MAG_TYPE` | 5 (None) | no compass fusion. Steel indoors bends the field. Heading comes from vision in part D |
 | `COM_ARM_WO_GPS` | 1 | arming without GPS allowed. It is the default, check it |
-| `CBRK_IO_SAFETY` | 22027 | only if you remove the GPS module. It turns the safety switch off |
+| `CBRK_IO_SAFETY` | 22027 | the default, check it. The safety switch on the GPS module is off and you never press it. 0 turns it on |
 
 Then **Vehicle Setup, Sensors**, with the vehicle off the ground and still.
 
@@ -150,49 +163,87 @@ Skip the compass.
 
 ## 5 Radio
 
-### 5.1 Bind the R81
+The TX16S is the transmitter in your hands. The R81 is the receiver on the vehicle and speaks FrSky D8, which carries 8 channels. Set up the radio, bind the two, then calibrate in QGroundControl.
 
-The R81 is a FrSky D8 receiver.
+### 5.1 TX16S settings and the X500 model
 
-1. On the TX16S, make a model for the X500. **Model Setup**, internal RF module **MULTI**, protocol **FrSky D**, sub-protocol **D8**, channels Ch1 to Ch16.
-2. Props off, battery out. Hold the R81 button and plug the battery in. The LED turns solid red after about 3 s (bind mode).
-3. Press **Bind** on the TX16S. The receiver LED blinks, then settles.
-4. Leave bind mode and power cycle the vehicle.
+The names are those of EdgeTX, the software of the radio. Turn the roller to move and press it to select, or touch the screen. **RTN** goes back, the **PAGE** keys change the tab. "Hold" is a long press.
 
-Bind on battery power, not on USB alone. The USB 5 V rail is weak.
+Once per radio
 
-**Check.** **Vehicle Setup, Radio** shows the bars move with the sticks.
+| Step | Where | Set |
+|---|---|---|
+| 1 | hold **SYS** (Radio Setup) | stick mode 2, throttle on the left |
+| 2 | press **SYS**, tab **Hardware** | internal RF type **Multi**. If it shows **CRSF**, the radio is the ELRS version. It cannot bind the R81 and needs an ELRS receiver |
+| 3 | same tab | ADC filter off, as for every model with a flight controller |
+| 4 | same tab, **Calibration** | follow the screen. Move the sticks left to right and up to down, not in circles |
 
-### 5.2 Channels and calibration
+The model
 
-Set one source per channel on the TX16S **Mixer** page. The R81 passes 8 channels.
+| Step | Where | Set |
+|---|---|---|
+| 5 | hold **MDL**, **New Model**, **Blank Model** | double tap the new model and choose **Select model** |
+| 6 | press **MDL**, tab **Model Setup** | model name `X500` |
+| 7 | Model Setup, **Internal RF** | mode **Multi**, protocol **FrSky D**, sub-protocol **D8**, channels CH1 to CH8, a free receiver number. If there is a Failsafe field, set **Receiver** |
+| 8 | Model Setup, **Trims** | reset them to zero and never use them. PX4 does the trimming |
+| 9 | Model Setup, **Pre-start checks** | throttle state on, and SA, SB and SF in the up position. The radio then warns you when a switch is wrong |
+| 10 | tab **Mixes**, **+** | one line each for CH5, CH6 and CH7 as below, weight 100 |
 
-| Channel | TX16S | Use | PX4 parameter |
+| Channel | Source | Use | PX4 parameter (section 5.4) |
 |---|---|---|---|
-| 1 to 4 | sticks | roll, pitch, throttle, yaw | radio calibration |
-| 5 | SA, 3 positions | flight mode | `RC_MAP_FLTMODE` 5 |
-| 6 | SF, 2 positions | kill switch | `RC_MAP_KILL_SW` 6 |
-| 7 | SB, used as 2 positions (up off, down on) | offboard switch, part E | `RC_MAP_OFFB_SW` 7 |
-| 8 | free | spare | |
+| CH1 to CH4 | the sticks, already in a blank model | roll, pitch, throttle, yaw | found by the calibration |
+| CH5 | SA, 3 positions | flight mode | `RC_MAP_FLTMODE` 5 |
+| CH6 | SF, 2 positions | kill switch, down stops the motors | `RC_MAP_KILL_SW` 6 |
+| CH7 | SB, 3 positions | offboard switch for part E, only down is on | `RC_MAP_OFFB_SW` 7 |
+| CH8 | free | spare | |
 
-Then **Vehicle Setup, Radio**. Press OK, pick stick mode 2 (TX16S default, throttle on the left), follow the screen and move every switch through its travel.
+**Check.** Hold **TELE** for the channel monitor. Each stick moves one of CH1 to CH4 over the whole range. SA gives -100, 0 and 100 on CH5. SF and SB give 100 on CH6 and CH7 only when they are down.
+
+### 5.2 Bind the R81
+
+1. Props off, battery out, R81 in the `RC` port (section 1), TX16S on with the X500 model.
+2. Hold the button on the R81 and plug the battery in. The LED turns solid red (bind mode). Bind on battery power, the USB 5 V rail is weak.
+3. On the TX16S, **Model Setup, Internal RF, Bind**. The receiver LED blinks and the radio beeps.
+4. Press **Bind** again to leave the bind mode. Battery out and in.
+
+If it does not bind, change **RF freq. fine tune** on the Internal RF page in steps of 40 and try again.
+
+**Check.** In QGroundControl, **Vehicle Setup, Radio** shows bars that move with the sticks.
+
+### 5.3 Calibration in QGroundControl
+
+**Vehicle Setup, Radio.** Pick mode 2 and press Calibrate. Follow the screen, and at the end move SA, SB and SF through all their positions.
 
 **Check.** Each stick moves the right bar over its whole range. Throttle low is at the bottom.
 
-### 5.3 Flight modes, kill, arming
+### 5.4 Flight modes, kill, arming
 
-**Vehicle Setup, Flight Modes.** Mode channel 5, kill switch channel 6, offboard switch channel 7.
+**Vehicle Setup, Flight Modes.** Mode channel 5, kill switch channel 6, offboard switch channel 7. PX4 has six mode slots. A 3-position switch reaches slots 1, 4 and 6.
 
-| SA | Mode | Needs |
-|---|---|---|
-| up | Stabilized | nothing. The pilot holds everything |
-| middle | Altitude | a height estimate (LIDAR, section 8) |
-| down | Position | a position estimate (vision, part D) |
+| SA | Slot in QGroundControl | Mode | Needs |
+|---|---|---|---|
+| up | Flight Mode 1 | Stabilized | nothing. The pilot holds everything |
+| middle | Flight Mode 4 | Altitude | a height estimate (LIDAR, section 8) |
+| down | Flight Mode 6 | Position | a position estimate (vision, part D) |
 
-- Arm with the stick gesture (throttle down, yaw right). Hold the safety switch on the GPS module for 1 s first.
-- The kill switch stops the motors at once. Flipped back within `COM_KILL_DISARM` (5 s) the motors restart. After that the vehicle disarms.
+- Arm with throttle down and yaw right, held for 1 s. Disarm with throttle down and yaw left.
+- SF down stops the motors at once. Flipped back within 5 s the motors restart. After that the vehicle disarms.
 
 **Check.** Props off. Flip SA and see the mode change in QGroundControl. Flip SF and see the kill state. Find SF without looking. Offboard on SB is refused until part E, which is expected.
+
+### 5.5 Signal loss test
+
+The R81 reports a lost link to PX4 over SBUS. Nothing has to be set. `RC_MAP_FAILSAFE` stays unassigned and `RC_FAILS_THR` stays 0.
+
+Props off, disarmed. Switch the TX16S off, then on again.
+
+**Check.** QGroundControl says "Manual control lost", then "Manual control regained". If it does not, do not fly.
+
+| After a loss in flight | PX4 |
+|---|---|
+| 0.5 s (`COM_RC_LOSS_T`) | reports the loss |
+| the next 5 s (`COM_FAIL_ACT_T`) | holds, the link may come back |
+| then | lands (`NAV_RCL_ACT`, section 6). Also in Offboard |
 
 ## 6 Battery and safety parameters
 
@@ -212,7 +263,7 @@ Then **Vehicle Setup, Radio**. Press OK, pick stick mode 2 (TX16S default, throt
 
 **Props off. Say it out loud.** Battery in. **Vehicle Setup, Actuators**, switch Actuator Testing on and move each motor slider a little.
 
-**Check.** Each motor spins at the position and in the direction of the table in section 1. Wrong position, move the ESC lead. Wrong direction, swap two of the three motor wires. The console equivalent is `motor_test test -m 1 -p 10`, then `motor_test stop`.
+**Check.** Each motor spins at the position and in the direction of the table in section 1. Wrong position, move the ESC lead. Wrong direction, swap two of the three motor wires. The console equivalent is `actuator_test set -m 1 -v 0.1 -t 2` (motor 1, 10 %, 2 s). If nothing turns, the motors have no output (section 3, step 4).
 
 ### 7.2 ESC calibration
 
@@ -222,7 +273,7 @@ The kit's BLHeli_S ESCs run PWM and need this once. **Props off.**
 2. **Vehicle Setup, Power**, ESC **Calibrate**.
 3. Plug the battery in when asked. Wait for the success message, then unplug it.
 
-Never with props on. An ESC that misses the signal runs at full throttle. DShot600 (`DSHOT_CONFIG` 600) needs no calibration. Switch to it only after the airframe flies, then redo 7.1.
+Never with props on. An ESC that misses the signal runs at full throttle. DShot needs no calibration. Switch to it only after the airframe flies. On the Actuators page set the PWM AUX group to DShot600, then redo 7.1. It works only on the `FMU PWM OUT` pins.
 
 **Check.** All four motors start together at low throttle in the motor test.
 
@@ -230,13 +281,13 @@ Never with props on. An ESC that misses the signal runs at full throttle. DShot6
 
 | LIDAR wire | Pixhawk `I2C` |
 |---|---|
-| red | 5 V |
-| black | GND |
+| red | 5 V of a separate BEC, not of the port |
+| black | GND, shared with the BEC |
 | green | SCL |
 | blue | SDA |
 | orange, yellow | not connected. An open yellow wire selects I2C |
 
-**Solder a 680 uF electrolytic capacitor across 5 V and GND, close to the sensor, with the right polarity.** The laser draws up to 135 mA in bursts. Without it you get I2C errors and jumping readings. If the readings stay noisy, power it from a separate 5 V BEC with the ground shared. Mount it looking straight down, clear of the legs and the props.
+**Solder a 680 uF electrolytic capacitor across 5 V and GND, close to the sensor, with the right polarity.** The laser draws up to 135 mA in bursts. Without it you get I2C errors and jumping readings. The separate 5 V supply is what the PX4 guide asks for. Mount it looking straight down, clear of the legs and the props.
 
 | Parameter | Value | Meaning |
 |---|---|---|
@@ -277,7 +328,6 @@ Battery out. Fit the props (table of section 1) and tighten the nuts. Battery in
 | TX16S on, X500 model, throttle down, SA up (Stabilized), SB up | yes |
 | QGroundControl "Ready to Fly", no red warning | yes |
 | battery voltage matches your meter | yes |
-| safety switch held 1 s | yes |
 | you reach SF without looking | yes |
 
 ### 9.3 Hovers
@@ -411,6 +461,8 @@ python3 scripts/jetson/make_d455_settings.py --bag $BAG --which stereo --imu-rat
 | stereo baseline | about 95 mm |
 | file | `configs/d455/d455_stereo_inertial.yaml` |
 
+The same camera on the laptop gives the same file. If you made it there (`runLaptop.md`, section 8), copy it with `scp ~/ucslam/configs/d455/d455_stereo_inertial.yaml uav:ucslam/configs/d455/` instead.
+
 **Check.** The infra1 image shows no IR dots. The launch turns the emitter off, because the moving dot pattern breaks tracking. Keep `Camera.type: "PinHole"`. `"Rectified"` crashes stereo-inertial ORB-SLAM3.
 
 ### 12.3 Kalibr and IMU noise, before flight
@@ -501,11 +553,25 @@ ssh uav hostname
 | start, watch, stop | laptop | `ssh uav -t tmux new -A -s uav` (attaches when the session exists) |
 | QGroundControl | laptop | SiK radio always, TCP to the Jetson as a second link (section 16.2) |
 | logs and bags | laptop | `rsync` after landing (section 24) |
-| RViz, plots | laptop, bench only | same `ROS_DOMAIN_ID`, small topics only |
+| RViz | laptop, bench only | section 14.3 |
 
 tmux keys are `Ctrl-b c` for a new window, `Ctrl-b n` for the next one and `Ctrl-b d` to detach.
 
 During flights keep the laptop off the Jetson's ROS domain. Never subscribe to images over Wi-Fi. It loads both the Jetson and the link.
+
+### 14.3 RViz on the laptop, bench only
+
+Start the launch of section 13 on the Jetson with `publish_points:=true publish_map:=true` added. On the laptop open a shell in the container of `runLaptop.md`, section 4.
+
+```bash
+ucslam_sh
+export ROS_DOMAIN_ID=42 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+rviz2 -d /ws/ucslam/ros/ros2/ucslam_ros/rviz/ucslam.rviz
+```
+
+Leave the **Video** display empty, its topic stays on the Jetson. Not tried over Wi-Fi yet. If no topic arrives, the router blocks multicast.
+
+**Check.** The path and the map points follow the camera.
 
 ## 15 Jetson and Pixhawk serial link
 
@@ -592,7 +658,7 @@ ros2 topic hz /uav1/mavros/imu/data
 
 ## 17 PX4 vision parameters and failsafes
 
-Check your PX4 version first. The default of `EKF2_EV_CTRL` changed from 15 (1.14, 1.15) to 0 (1.16 and newer).
+Check your PX4 version first. The default of `EKF2_EV_CTRL` changed from 15 (1.15) to 0 (1.16 and newer).
 
 | Parameter | Set | Meaning |
 |---|---|---|
@@ -611,11 +677,11 @@ The pose carries the image stamp and MAVROS time sync maps it to the PX4 clock. 
 
 | Failsafe | Value | Meaning |
 |---|---|---|
-| `COM_POSCTL_NAVL` | 0 | on position loss, Altitude mode with the pilot on the RC |
 | `COM_POS_FS_EPH` | 5 m (default) | accuracy limit of a valid position |
-| `COM_POS_FS_DELAY` | 1 s (default) | delay before the position failsafe |
+| `EKF2_NOAID_TOUT` | 5 s (default) | PX4 calls the position valid for this long after the last vision sample |
+| `COM_POSCTL_NAVL` | 0 (default) | on position loss, Altitude mode with the pilot on the RC. PX4 1.18 always does this and has no such parameter |
 
-The position failsafe acts only when PX4 judges the position invalid. After vision stops the position drifts first, which can take seconds. The pilot switches to Altitude at once instead. These values come from reading the PX4 parameter files and are not tested on this vehicle.
+**The failsafe comes 5 to 6 s after the vision stops.** Until then Position mode flies on a drifting position. The pilot switches to Altitude at once and does not wait for it. These values come from the PX4 source and are not tested on this vehicle.
 
 ## 18 The bridge
 
@@ -749,15 +815,15 @@ Rules
 
 ## Part E, pairs_uav_system
 
-pairs is the lab's onboard stack, derived from the CTU-MRS UAV system. It flies the vehicle in Offboard. It reads PX4's fused estimate through its `passthrough` estimator and the LIDAR through `garmin_agl`. UC-SLAM, the bridge and the PX4 setup of part D stay the same. **Part E has not been tried.** Start it only after part D flies well.
+pairs is the lab's onboard stack, derived from the CTU-MRS UAV system. It flies the vehicle in Offboard. It reads PX4's fused estimate through its `passthrough` estimator and the LIDAR through `garmin_agl`. UC-SLAM, the bridge and the PX4 setup of part D stay the same. **Part E has not been tried.** Start it only after part D flies well, and only with the crash fix of section 21.
 
 ## 21 pairs in a container
 
-The pairs ROS 2 branch needs ROS 2 Jazzy (Ubuntu 24.04). The Jetson runs Ubuntu 22.04 with Humble, and the PAIRS apt repository has amd64 packages only (53 for jazzy, 0 for arm64 on 2026-12-13). So pairs runs in a `ros:jazzy` container on the Jetson, and UC-SLAM stays on the host.
+The pairs ROS 2 branch needs ROS 2 Jazzy (Ubuntu 24.04). The Jetson runs Ubuntu 22.04 with Humble, and the PAIRS apt repository has amd64 packages only (53 for jazzy, 0 for arm64 on 2026-12-19). So pairs runs in a `ros:jazzy` container on the Jetson, and UC-SLAM stays on the host.
 
 | Way | How | Note |
 |---|---|---|
-| 1, simplest later | publish arm64 jazzy packages to the PAIRS apt repository | then the pairs `docker/Dockerfile` (`FROM ros:jazzy`) works on the Jetson as it is |
+| 1, simplest later | publish arm64 jazzy packages to the PAIRS apt repository, `pairs-uav-px4-api` included | then `apt-get install` replaces the build below. The pairs `docker/Dockerfile` does not work yet. It asks for `ros-jazzy-pairs-uav-system-full`, which the repository does not have |
 | 2, now | build pairs from source inside the container | below. A long build, it uses the swap of section 10 |
 | no | build the ros2 branch on Humble | it targets Jazzy |
 
@@ -769,7 +835,8 @@ sudo usermod -aG docker $USER            # log out and in
 mkdir -p ~/pairs_ws/src ~/pairs_ws/config
 docker run -d --name pairs --restart unless-stopped --net host --ipc host \
   --device "$(readlink -f /dev/pixhawk)":/dev/pixhawk \
-  -v ~/pairs_ws:/pairs_ws -v ~/.ros/cyclonedds.xml:/root/.ros/cyclonedds.xml:ro \
+  -v ~/pairs_ws:/pairs_ws -v ~/ucslam/scripts/jetson:/ucslam:ro \
+  -v ~/.ros/cyclonedds.xml:/root/.ros/cyclonedds.xml:ro \
   -e UAV_NAME=uav1 -e UAV_TYPE=x500 -e RUN_TYPE=realworld -e ROS_DOMAIN_ID=42 \
   -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp -e CYCLONEDDS_URI=file:///root/.ros/cyclonedds.xml \
   ros:jazzy sleep infinity
@@ -785,14 +852,26 @@ pip3 install --break-system-packages gitman
 cd /pairs_ws/src
 git clone -b ros2 https://github.com/pairs-lab/pairs_uav_core.git
 git clone -b ros2 https://github.com/pairs-lab/pairs_uav_px4_api.git
-cd pairs_uav_core/ros_packages && gitman install && cd /pairs_ws
+cd pairs_uav_core/ros_packages && gitman install
+git -C pairs_uav_state_estimators apply /ucslam/pairs_passthrough_race.patch     # crash fix
+cd /pairs_ws
 rosdep update && rosdep install --from-paths src --ignore-src -r -y
 MAKEFLAGS=-j2 colcon build --parallel-workers 2 --cmake-args -DCMAKE_BUILD_TYPE=Release
+printf '#!/bin/sh\nshift\nexec "$@"\n' > /usr/local/bin/debug_roslaunch && chmod +x /usr/local/bin/debug_roslaunch
 ```
+
+The last line is needed because `api.launch.py` starts its node through `debug_roslaunch`, a lab tool that no package installs.
+
+**Do not fly without the crash fix.** Two threads of the pairs core use one pointer of the `passthrough` estimator without a common lock, and the core can crash in the air. Simulated flights under a memory checker, 1 to 3 minutes each
+
+| Build | Crashed |
+|---|---|
+| as published | 9 of 20 |
+| with the fix | 0 of 9 |
 
 UC-SLAM (Humble, host) and pairs (Jazzy, container) meet on one topic, `/uav1/mavros/odometry/out`. Both sides use Cyclone DDS and domain 42. ROS does not support mixing Humble and Jazzy officially. Section 23.2 checks that this topic crosses.
 
-**Check.** `colcon build` ends without a failed package.
+**Check.** `colcon build` ends without a failed package, and `git -C src/pairs_uav_core/ros_packages/pairs_uav_state_estimators diff --stat` lists `passthrough.cpp`.
 
 ## 22 pairs configs
 
@@ -816,7 +895,7 @@ pairs_uav_managers:
       takeoff_height: 1.0
 ```
 
-`world_config.yaml`, the safety box in the estimator frame (as the lab's `world_local.yaml`)
+`world_config.yaml`, the safety box (as the lab's `world_local.yaml`)
 
 ```yaml
 pairs_uav_managers:
@@ -838,7 +917,9 @@ pairs_uav_managers:
         present: false
 ```
 
-Measure your room and keep 1 m from every wall and the ceiling. The estimator frame starts near the point where UC-SLAM started, so start UC-SLAM on the take-off spot.
+Measure your room and keep 1 m from every wall and the ceiling.
+
+`local_origin` is the pose of the vehicle when the core starts, with height and tilt. x points where the nose points at that moment, y to its left. **Start the core only when the vehicle stands still on the take-off spot.** If you start it while you carry the vehicle at 1.2 m, the box and every path sit 1.2 m too high.
 
 `network_config.yaml`
 
@@ -868,15 +949,17 @@ pairs() { docker exec -it pairs bash -lc 'source /opt/ros/jazzy/setup.bash && so
 
 Stop the MAVROS of section 16.1 first. Only one process may own `/dev/pixhawk`, and pairs starts its own MAVROS with the same `/uav1/mavros` names. QGroundControl over TCP 5760 still works.
 
+Start them in this order, each in its own tmux window.
+
 | Window | Command |
 |---|---|
-| hw_api (starts MAVROS) | `pairs ros2 launch pairs_uav_px4_api api.launch.py` |
-| core | `pairs ros2 launch pairs_uav_core core.launch.py platform_config:=x500.yaml world_config:=world_config.yaml custom_config:=custom_config.yaml network_config:=network_config.yaml` |
-| status | `pairs ros2 run pairs_uav_status status.sh` |
-| autostart | `pairs ros2 launch pairs_uav_autostart automatic_start.launch.py` |
-| ucslam, on the host | the launch of section 18.3 |
+| 1 hw_api (starts MAVROS) | `pairs ros2 launch pairs_uav_px4_api api.launch.py` |
+| 2 ucslam, on the host | the launch of section 18.3. Then steps 3 and 4 of section 20.1, until the bridge says `sending` and the vehicle stands on the take-off spot, nose towards +x |
+| 3 core | `pairs ros2 launch pairs_uav_core core.launch.py platform_config:=x500.yaml world_config:=world_config.yaml custom_config:=custom_config.yaml network_config:=network_config.yaml` |
+| 4 autostart | `pairs ros2 launch pairs_uav_autostart automatic_start.launch.py` |
+| 5 status | `pairs ros2 run pairs_uav_status status.sh` |
 
-Keep the autostart `safety_timeout` at its default of 5 s. It is your time to abort a take-off.
+Restart core and autostart whenever the vehicle was carried to a new spot. Keep the autostart `safety_timeout` at its default of 5 s. It is your time to abort a take-off.
 
 ### 23.2 Checks with the props off
 
@@ -884,33 +967,110 @@ Keep the autostart `safety_timeout` at its default of 5 s. It is your time to ab
 |---|---|---|
 | the UC-SLAM pose crosses into the container | `pairs ros2 topic hz /uav1/mavros/odometry/out` | near 30 Hz, as on the host |
 | PX4 still fuses vision | `listener estimator_status_flags` in the MAVLink console | `cs_ev_pos` true |
-| PX4 odometry reaches pairs | `pairs ros2 topic hz /uav1/hw_api/odometry` | near 100 Hz |
+| PX4 odometry reaches pairs without gaps | `pairs ros2 topic hz /uav1/hw_api/odometry`, 5 minutes with UC-SLAM running | near 100 Hz and `max` below 0.05 s. After a gap of 0.1 s in flight pairs starts its failsafe landing |
 | the LIDAR reaches pairs | `pairs ros2 topic echo --once /uav1/hw_api/distance_sensor` | the true height |
 | estimator | status window | `passthrough` active, no red line |
+| autostart is ready | `pairs ros2 topic echo --once /uav1/automatic_start/can_takeoff` | `true` |
+| PX4 survives a dead core | arm, SB down, then Ctrl-C in the core window within 5 s | QGroundControl is back in Position mode after about 1 s. Then SF down |
 
 If the first check fails, the Humble to Jazzy hop is the cause. Go back to the host MAVROS of part D and report it.
 
 ### 23.3 Fly
 
-1. Do section 20.1, then arm in Position mode (SA down).
-2. Flip SB down. PX4 enters Offboard and pairs takes off to `takeoff_height` after the 5 s safety timeout. Flip SB up within 5 s to abort.
-3. Go to a point inside the safety box (x, y, z, heading in the estimator frame)
+1. Mark the take-off spot on the floor. Start the windows in the order of section 23.1.
+2. Wait until `can_takeoff` is `true`. If you arm earlier, autostart disarms and stops. Then restart its window.
+3. SA down (Position), arm. **Then move the throttle stick to the middle and keep it there.** If pairs stops, PX4 falls back to Position mode, and there a low stick means descend.
+4. SB down, within 15 s after arming. PX4 enters Offboard and pairs takes off to `takeoff_height` after 5 s. SB up within the 5 s aborts.
+5. First move, 1 m forward. The goal is x forward, y left, z up and heading, all relative to the vehicle.
    ```bash
-   pairs ros2 service call /uav1/control_manager/goto pairs_msgs/srv/Vec4 "{goal: [1.0, 0.0, 1.0, 0.0]}"
+   pairs ros2 service call /uav1/control_manager/goto_fcu pairs_msgs/srv/Vec4 "{goal: [1.0, 0.0, 0.0, 0.0]}"
    ```
-4. Land
+6. Land
    ```bash
    pairs ros2 service call /uav1/uav_manager/land std_srvs/srv/Trigger "{}"
    ```
-5. Take over at any time. SB up returns to Position mode. SA to Altitude if the vision is suspect. SF kills.
+
+Do not use the service `goto` here. It counts from the origin of the SLAM map, not from the take-off spot, so the vehicle can turn and fly to an unexpected place.
+
+| Take over | What happens |
+|---|---|
+| SB up | Position mode, you fly. SA to Altitude if the vision is suspect |
+| move a stick fast | the same, on PX4 1.18 only (`MAN_OVERRIDE_SPD`). Otherwise keep your hands still |
+| SF down | motors stop |
+
+After a takeover in the air pairs switches its output off, and SB down does not give it back. Land by hand, then restart autostart.
 
 | PX4 parameter | Value | Meaning |
 |---|---|---|
 | `COM_OF_LOSS_T` | 1 s (default) | time without setpoints before an offboard loss |
 | `COM_OBL_RC_ACT` | 0, Position (default) | action on offboard loss with the RC present |
+| `COM_DISARM_PRFLT` | 25 s | PX4 disarms if the vehicle is still on the ground after this time. The default of 10 s is too short, because pairs lifts off 7 s after SB down |
 
----
+### 23.4 Fly a path
 
+`scripts/jetson/fly_trajectory.py` flies test paths. Each one starts and ends above the take-off spot, so after landing the distance to your mark shows the drift. While the vehicle hovers (section 23.3, step 4)
+
+```bash
+pairs python3 /ucslam/fly_trajectory.py circle --dry-run    # length, time and speed only
+pairs python3 /ucslam/fly_trajectory.py circle              # asks before it moves
+```
+
+| Path | Shape, default size | Length, time | Good for |
+|---|---|---|---|
+| `line` | 1.5 m forward, 1.5 m back behind the start, home | 6.0 m, 19 s | the first path, scale and drift |
+| `circle` | 3 m across | 12.4 m, 35 s | steady motion to all sides |
+| `square` | 3 x 3 m, rounded corners | 14.4 m, 41 s | straight lines and turns, scale per axis |
+| `infinity` | lying 8, 3 m wide and 1.5 m deep | 9.1 m, 25 s | changing acceleration, crosses its own path |
+| `helix` | circle, one turn 0.5 m up and one down | 21.9 m, 58 s | height from the LIDAR against the SLAM map |
+| `lawnmower` | 4 lanes over 3 x 3 m | 19.7 m, 55 s | covering and mapping an area |
+
+Fly them in this order. Then repeat with `--heading center` (nose to the middle), then `--heading path` (nose along the path). Turning is the hard part for the SLAM. Only then raise the speed.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--size` | 3.0 | side of the square that holds the shape, m. The vehicle is 0.75 m wide and needs 1 m to every wall, so 3 m needs a room of about 6 x 6 m. In a free area of 3 x 3 m use 1.0 |
+| `--height` | 1.0 | m above the take-off spot |
+| `--speed` | 0.4 | m/s. It slows down in bends by itself |
+| `--laps` | 1 | |
+| `--plot FILE` | | draws the path, works on the laptop without ROS |
+
+The script refuses a path outside the safety box, a `local_origin` that is not on the floor, and a flight while the bridge is not `sending`. Ctrl-C makes the vehicle hover. If UC-SLAM is lost it also hovers, but on a drifting position. **Take over at once, SB up and SA to Altitude.** From the lost pose to standstill it needs about 2.5 s and 0.6 m.
+
+### 23.5 In the simulator first
+
+Fly every new path in the pairs simulator on the laptop. It checks the path, the safety box and your commands, not UC-SLAM or PX4. The folder `~/pairs_ws/config` on the laptop holds the files of section 22.
+
+```bash
+docker run -it --name pairs_sim -v ~/pairs_ws/config:/config -v ~/ucslam/scripts/jetson:/ucslam:ro \
+  -e UAV_NAME=uav1 -e UAV_TYPE=x500 -e RUN_TYPE=simulation -e USE_SIM_TIME=true ros:jazzy-ros-base bash
+```
+
+Inside the container, once. It needs about 3 GB of disk.
+
+```bash
+apt-get update && apt-get install -y curl gnupg
+curl -fsSL https://thanhnguyencanh.github.io/apt/KEY.gpg | gpg --dearmor -o /usr/share/keyrings/pairs.gpg
+echo "deb [signed-by=/usr/share/keyrings/pairs.gpg] https://thanhnguyencanh.github.io/apt jazzy main" > /etc/apt/sources.list.d/pairs.list
+apt-get update && apt-get install -y ros-jazzy-pairs-uav-core
+```
+
+Then start the vehicle, let it take off and fly a path
+
+```bash
+source /opt/ros/jazzy/setup.bash && cd /config
+tmux new -d -s sim 'ros2 launch pairs_multirotor_simulator multirotor_simulator.launch.py'
+tmux neww -t sim 'ros2 launch pairs_multirotor_simulator hw_api.launch.py'
+tmux neww -t sim 'ros2 launch pairs_uav_core core.launch.py platform_config:=/opt/ros/jazzy/share/pairs_multirotor_simulator/config/pairs_uav_system/x500.yaml world_config:=world_config.yaml custom_config:=custom_config.yaml network_config:=network_config.yaml'
+tmux neww -t sim 'ros2 launch pairs_uav_autostart automatic_start.launch.py'
+sleep 15
+ros2 service call /uav1/hw_api/arming std_srvs/srv/SetBool "{data: true}"; sleep 1
+ros2 service call /uav1/hw_api/offboard std_srvs/srv/Trigger "{}"; sleep 15
+python3 /ucslam/fly_trajectory.py circle --no-vio
+```
+
+`tmux attach -t sim` shows the windows and `tmux kill-session -t sim` stops them. Come back later with `docker start -ai pairs_sim`. The apt package does not have the crash fix of section 21, so the simulated vehicle can fall once in a while. Then start the session again.
+
+**Check.** The script ends with "path done, the vehicle hovers above the take-off spot".
 ## 24 After a flight
 
 - Press Ctrl-C once in the UC-SLAM window and wait up to a minute. It saves `f_ucslam.txt`, `kf_ucslam.txt` and the settings in `~/ucslam_out`. Bags are in `~/ucslam_bags`.
@@ -929,10 +1089,12 @@ mkdir -p $D && rsync -a uav:ucslam_out uav:ucslam_bags $D/
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | QGroundControl does not connect on USB | ModemManager, or not in `dialout` | section 2, then log out and in |
-| no channels on the Radio page | bind failed, SBUS wires swapped | section 5.1 on battery power |
-| will not arm, no reason shown | safety switch | hold it 1 s |
+| no channels on the Radio page | bind failed, SBUS wires swapped | section 5.2 on battery power |
+| the R81 does not bind | ELRS version of the TX16S, or frequency offset | internal RF type (5.1), RF freq. fine tune (5.2) |
+| SA does not give the right mode | mode set in the wrong slot | slots 1, 4 and 6 (section 5.4) |
+| will not arm, no reason shown | safety switch turned on | `CBRK_IO_SAFETY` 22027 (section 4) |
 | will not arm, compass or GPS error | section 4 not applied | `SYS_HAS_MAG` 0, `EKF2_GPS_CTRL` 0, reboot |
-| motors beep but do not spin | no ESC calibration | section 7.2 |
+| motors beep but do not spin | no output assigned, or no ESC calibration | section 3 step 4, then section 7.2 |
 | one motor turns the wrong way | motor wires | swap two of the three |
 | jumping LIDAR readings, I2C errors | no capacitor, weak 5 V | 680 uF, then a separate BEC |
 | Altitude mode pumps | noisy range | `listener distance_sensor` on the ground and in the hand |
@@ -946,6 +1108,10 @@ mkdir -p $D && rsync -a uav:ucslam_out uav:ucslam_bags $D/
 | `vehicle_visual_odometry` silent | wrong topic or output | section 18.1, `px4_output:=odometry` |
 | no Position mode in QGroundControl | vision not fused | section 19.2 |
 | no odometry inside the pairs container | Humble to Jazzy hop | section 23.2 |
+| hw_api stops with `debug_roslaunch` not found | the lab tool is missing in the container | last line of the build in section 21 |
+| the pairs core stops in flight, `malloc()` message or exit code -6 or -11 | two threads share one pointer in the `passthrough` estimator | crash fix of section 21 |
+| pairs disarms right after arming | armed before autostart was ready | restart autostart, wait for `can_takeoff` (section 23.3) |
+| a path is refused | outside the safety box, or the core started while the vehicle was carried | a smaller `--size`, or restart the core on the take-off spot (section 22) |
 
 Buzzer and LED patterns are in the PX4 tune list (section 27).
 
@@ -968,7 +1134,7 @@ Mono mode settles after 76 s of map time (stereo after 16 s). Fly it with `px4:=
 
 ## 27 Sources
 
-- PX4. [X500 V2 with Pixhawk 6C](https://docs.px4.io/main/en/frames_multicopter/holybro_x500v2_pixhawk6c.html), [Pixhawk 6C and its serial ports](https://docs.px4.io/main/en/flight_controller/pixhawk6c.html), [radio setup](https://docs.px4.io/main/en/config/radio.html), [arming](https://docs.px4.io/main/en/advanced_config/prearm_arm_disarm.html), [safety](https://docs.px4.io/main/en/config/safety), [actuators](https://docs.px4.io/main/en/config/actuators.html), [ESC calibration](https://docs.px4.io/main/en/advanced_config/esc_calibration.html), [LIDAR-Lite](https://docs.px4.io/main/en/sensor/lidar_lite.html), [rangefinders](https://docs.px4.io/main/en/sensor/rangefinders.html), [SiK radio](https://docs.px4.io/main/en/telemetry/sik_radio.html), [external position estimation](https://docs.px4.io/main/en/ros/external_position_estimation.html), [offboard control](https://docs.px4.io/main/en/ros/offboard_control.html), [tunes](https://docs.px4.io/main/en/getting_started/tunes), EKF2 parameter files [v1.15.4](https://github.com/PX4/PX4-Autopilot/blob/v1.15.4/src/modules/ekf2/module.yaml) and [v1.16.0](https://github.com/PX4/PX4-Autopilot/blob/v1.16.0/src/modules/ekf2/params_external_vision.yaml).
-- Hardware. [Holybro X500 V2 kit](https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2), [Garmin LIDAR-Lite v3 manual](https://static.garmin.com/pumac/LIDAR_Lite_v3_Operation_Manual_and_Technical_Specifications.pdf), [R81 setup, CTU MRS](https://ctu-mrs.github.io/docs/hardware/radios/r81_receiver_setup/), [EdgeTX internal RF](https://manual.edgetx.org/color-radios/model-settings/model-setup/internal-external-rf), [QGroundControl install](https://docs.qgroundcontrol.com/master/en/qgc-user-guide/getting_started/download_and_install.html).
+- PX4. [X500 V2 with Pixhawk 6C](https://docs.px4.io/main/en/frames_multicopter/holybro_x500v2_pixhawk6c.html), [Pixhawk 6C and its serial ports](https://docs.px4.io/main/en/flight_controller/pixhawk6c.html), [radio setup](https://docs.px4.io/main/en/config/radio.html), [arming](https://docs.px4.io/main/en/advanced_config/prearm_arm_disarm.html), [safety](https://docs.px4.io/main/en/config/safety), [actuators](https://docs.px4.io/main/en/config/actuators.html), [ESC calibration](https://docs.px4.io/main/en/advanced_config/esc_calibration.html), [LIDAR-Lite](https://docs.px4.io/main/en/sensor/lidar_lite.html), [rangefinders](https://docs.px4.io/main/en/sensor/rangefinders.html), [DShot](https://docs.px4.io/main/en/peripherals/dshot.html), [1.18 release notes](https://docs.px4.io/main/en/releases/1.18.html), [SiK radio](https://docs.px4.io/main/en/telemetry/sik_radio.html), [external position estimation](https://docs.px4.io/main/en/ros/external_position_estimation.html), [offboard control](https://docs.px4.io/main/en/ros/offboard_control.html), [tunes](https://docs.px4.io/main/en/getting_started/tunes), source of [v1.15.4](https://github.com/PX4/PX4-Autopilot/tree/v1.15.4), [v1.16.0](https://github.com/PX4/PX4-Autopilot/tree/v1.16.0) and [v1.18.0](https://github.com/PX4/PX4-Autopilot/tree/v1.18.0).
+- Hardware. [Holybro X500 V2 kit](https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2), [Garmin LIDAR-Lite v3 manual](https://static.garmin.com/pumac/LIDAR_Lite_v3_Operation_Manual_and_Technical_Specifications.pdf), [R81 setup, CTU MRS](https://ctu-mrs.github.io/docs/hardware/radios/r81_receiver_setup/), EdgeTX [hardware page](https://manual.edgetx.org/color-radios/radio-settings/hardware), [new model](https://manual.edgetx.org/color-radios/select-model), [internal RF](https://manual.edgetx.org/color-radios/model-settings/model-setup/internal-external-rf) and [mixes](https://manual.edgetx.org/color-radios/model-settings/inputs-mixes-and-outputs/mixes), [frequency tuning of the multi module](https://github.com/pascallanger/DIY-Multiprotocol-TX-Module/blob/master/docs/Frequency_Tuning.md), [QGroundControl install](https://docs.qgroundcontrol.com/master/en/qgc-user-guide/getting_started/download_and_install.html).
 - Jetson and camera. [Orin power modes, Jetson Linux r36.4.3](https://docs.nvidia.com/jetson/archives/r36.4.3/DeveloperGuide/SD/PlatformPowerAndPerformance/JetsonOrinNanoSeriesJetsonOrinNxSeriesAndJetsonAgxOrinSeries.html), [librealsense on Jetson](https://github.com/realsenseai/librealsense/blob/master/doc/installation_jetson.md), [Orin UART on JetPack 6, NVIDIA forum 299825](https://forums.developer.nvidia.com/t/orin-nano-jetpack-6-0-uart1-issue/299825), [MAVROS px4.launch](https://github.com/mavlink/mavros/blob/ros2/mavros/launch/px4.launch).
 - pairs. [pairs_uav_system](https://github.com/pairs-lab/pairs_uav_system), [pairs_uav_core](https://github.com/pairs-lab/pairs_uav_core), [pairs_uav_px4_api](https://github.com/pairs-lab/pairs_uav_px4_api), [pairs_uav_state_estimators](https://github.com/pairs-lab/pairs_uav_state_estimators), [pairs_multirotor_simulator](https://github.com/pairs-lab/pairs_multirotor_simulator).
