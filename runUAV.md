@@ -186,7 +186,7 @@ The model
 |---|---|---|
 | 5 | hold **MDL**, **New Model**, **Blank Model** | double tap the new model and choose **Select model** |
 | 6 | press **MDL**, tab **Model Setup** | model name `X500` |
-| 7 | Model Setup, **Internal RF** | mode **Multi**, protocol **FrSky D**, sub-protocol **D8**, channels CH1 to CH8, a free receiver number. If there is a Failsafe field, set **Receiver** |
+| 7 | Model Setup, **Internal RF** | mode **Multi**, protocol **FrSky**, sub-protocol **D8** (the radio then shows FrSky D). Not FrSkyX2, FrSkyL or FrSkyRX. Set channels CH1 to CH8, a free receiver number. If there is a Failsafe field, set **Receiver** |
 | 8 | Model Setup, **Trims** | reset them to zero and never use them. PX4 does the trimming |
 | 9 | Model Setup, **Pre-start checks** | throttle state on, and SA, SB and SF in the up position. The radio then warns you when a switch is wrong |
 | 10 | tab **Mixes**, **+** | one line each for CH5, CH6 and CH7 as below, weight 100 |
