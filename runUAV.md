@@ -210,7 +210,7 @@ The model
 
 If it does not bind, change **RF freq. fine tune** on the Internal RF page in steps of 40 and try again.
 
-**Check.** In QGroundControl, **Vehicle Setup, Radio** shows bars that move with the sticks.
+**Check.** The Internal RF page shows an RSSI above 0 and the R81 LED stays on. RSSI is 0 while **Bind** is on, which is normal. If RSSI is already above 0, the two are bound and you do not need to bind again. In QGroundControl, **Vehicle Setup, Radio** shows bars that move with the sticks.
 
 ### 5.3 Calibration in QGroundControl
 
