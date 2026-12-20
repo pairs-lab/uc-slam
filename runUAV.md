@@ -220,7 +220,7 @@ If it does not bind, change **RF freq. fine tune** on the Internal RF page in st
 
 ### 5.4 Flight modes, kill, arming
 
-**Vehicle Setup, Flight Modes.** **Mode Channel** 5, **Emergency Kill switch** 6, **Offboard switch** 7. Leave **Arm switch** Unassigned. On channel 5 it would arm and disarm the motors with SA, also in flight. PX4 has six mode slots. A 3-position switch reaches slots 1, 4 and 6.
+**Vehicle Setup, Flight Modes.** **Mode Channel** 5, **Emergency Kill switch** 6, **Offboard switch** 7. Leave **Arm switch** Unassigned. On channel 5 it would arm and disarm the motors with SA, also in flight. An arm switch also sets `MAN_ARM_GESTURE` to 0 and PX4 does not set it back, so check that it is 1. PX4 has six mode slots. A 3-position switch reaches slots 1, 4 and 6.
 
 | SA | Slot in QGroundControl | Mode | Needs |
 |---|---|---|---|
