@@ -1,8 +1,8 @@
 # UC-SLAM on the X500 UAV, from parts to VIO flight
 
-Holybro X500 V2 with a Pixhawk 6C, a Jetson Orin NX, a RealSense D455 and a Garmin LIDAR-Lite v3. It flies indoors without GPS. UC-SLAM gives the position (stereo-inertial VIO) and PX4 fuses it. The TX16S with the R81 receiver is the safety pilot's link. The laptop works with the Jetson over Wi-Fi. [pairs_uav_system](https://github.com/pairs-lab/pairs_uav_system) adds autonomous flight at the end.
+Holybro X500 V2 with a Pixhawk 6X, a Jetson Orin NX, a RealSense D455 and a Garmin LIDAR-Lite v3. It flies indoors without GPS. UC-SLAM gives the position (stereo-inertial VIO) and PX4 fuses it. The TX16S with the R81 receiver is the safety pilot's link. The laptop works with the Jetson over Wi-Fi. [pairs_uav_system](https://github.com/pairs-lab/pairs_uav_system) adds autonomous flight at the end.
 
-**Status.** Nothing in this guide has run on this vehicle yet. Each step ends with a **Check**. Do not go on until it passes.
+**Status.** Part A has run on this vehicle up to arming with the props off (PX4 1.18, December 2026). The first hover and parts B to E have not. Each step ends with a **Check**. Do not go on until it passes.
 
 ## Contents
 
@@ -72,9 +72,9 @@ Do not start part D before part A flies well. A shaky airframe and a new estimat
 
 | Part | Connects to | Note |
 |---|---|---|
-| X500 V2 frame, 4x 2216 KV920 motor, 4x BLHeli_S 20A ESC, 1045 props | ESC signals to pins 1 to 4 of the PWM board, its `PWM IN` cable to `FMU PWM OUT` | white signal wire up. `I/O PWM OUT` works too, but without DShot (section 3) |
-| Pixhawk 6C | centre of the top plate | arrow forward |
-| PM02 V3 power module | battery, `POWER1` | 5 V and battery readings |
+| X500 V2 frame, 4x 2216 KV920 motor, 4x BLHeli_S 20A ESC, 1045 props | ESC signals to pins 1 to 4 of the PWM board, its `PWM IN` cable to `I/O PWM OUT` | white signal wire up. `FMU PWM OUT` works too and is needed for DShot (section 3) |
+| Pixhawk 6X | centre of the top plate | arrow forward |
+| PM02D power module | battery, `POWER1` | 5 V and battery readings. The 6X needs a digital (I2C) module. The analog PM02 of the 6C gives no readings |
 | GPS module of the kit | `GPS1` | buzzer and LED only. PX4 ignores its GPS and compass (section 4) |
 | RadioMaster R81 | `RC` (SBUS) | black GND, red 5 V, yellow signal |
 | SiK radio pair | air side on `TELEM1`, ground side on the laptop USB | same band (433 or 915 MHz), shipped paired |
@@ -155,7 +155,7 @@ Then **Vehicle Setup, Sensors**, with the vehicle off the ground and still.
 
 | Step | What you do |
 |---|---|
-| Accelerometer | six positions, hold each still until it turns green |
+| Accelerometer | six positions, hold each still until it turns green. Not the quick calibration. Afterwards `CAL_ACC0_XSCALE` is not exactly 1 |
 | Gyroscope | keep it still |
 | Level horizon | set it level, press OK |
 
@@ -272,7 +272,7 @@ Props off, disarmed. Switch the TX16S off, then on again.
 | Sound at battery in | Meaning |
 |---|---|
 | nothing | the ESCs have no power. Check the battery plug and the power distribution board |
-| three short tones only | the ESCs get no signal. The cable is in `I/O PWM OUT` instead of `FMU PWM OUT`, a plug is turned, or its pin is Disabled on the Actuators page |
+| three short tones only | the ESCs get no signal. The cable is in the PWM port that has no motors on the Actuators page, a plug is turned, or its pin is Disabled on the Actuators page |
 | three short tones, one low, one high | ready |
 
 **Check.** Each motor spins at the position and in the direction of the table in section 1. Wrong position, move the ESC lead. Wrong direction, swap two of the three motor wires. The console equivalent is `actuator_test set -m 1 -v 0.1 -t 2` (motor 1, 10 %, 2 s).
@@ -285,7 +285,7 @@ The kit's BLHeli_S ESCs run PWM and need this once. **Props off.**
 2. **Vehicle Setup, Power**, ESC **Calibrate**.
 3. Plug the battery in when asked. Wait for the success message, then unplug it.
 
-Never with props on. An ESC that misses the signal runs at full throttle. DShot needs no calibration. Switch to it only after the airframe flies. On the Actuators page set the PWM AUX group to DShot600, then redo 7.1. It works only on the `FMU PWM OUT` pins.
+Never with props on. An ESC that misses the signal runs at full throttle. DShot needs no calibration. Switch to it only after the airframe flies. It works only on the `FMU PWM OUT` pins, so move the cable there, give the motors to PWM AUX 1 to 4, set that group to DShot600 and redo 7.1.
 
 **Check.** All four motors start together at low throttle in the motor test.
 
@@ -616,7 +616,7 @@ ls -l /dev/pixhawk
 
 ### 15.3 PX4 side, extras.txt on the SD card
 
-PX4 runs `etc/extras.txt` from the SD card at boot. This is the lab's file (`pairs_uav_deployment`, `miscellaneous/pixhawk_sdcard_config/pixhawk_6x_6c/etc/extras.txt`). On the 6C `/dev/ttyS1` is `TELEM3`. The file starts MAVLink there at 2 Mbit/s and streams odometry, IMU and the LIDAR at 100 Hz for pairs.
+PX4 runs `etc/extras.txt` from the SD card at boot. This is the lab's file (`pairs_uav_deployment`, `miscellaneous/pixhawk_sdcard_config/pixhawk_6x_6c/etc/extras.txt`). On the 6X `/dev/ttyS1` is `TELEM3`. The file starts MAVLink there at 2 Mbit/s and streams odometry, IMU and the LIDAR at 100 Hz for pairs.
 
 ```text
 mavlink start -d /dev/ttyS1 -b 2000000
@@ -1146,7 +1146,7 @@ Mono mode settles after 76 s of map time (stereo after 16 s). Fly it with `px4:=
 
 ## 27 Sources
 
-- PX4. [X500 V2 with Pixhawk 6C](https://docs.px4.io/main/en/frames_multicopter/holybro_x500v2_pixhawk6c.html), [Pixhawk 6C and its serial ports](https://docs.px4.io/main/en/flight_controller/pixhawk6c.html), [radio setup](https://docs.px4.io/main/en/config/radio.html), [arming](https://docs.px4.io/main/en/advanced_config/prearm_arm_disarm.html), [safety](https://docs.px4.io/main/en/config/safety), [actuators](https://docs.px4.io/main/en/config/actuators.html), [ESC calibration](https://docs.px4.io/main/en/advanced_config/esc_calibration.html), [LIDAR-Lite](https://docs.px4.io/main/en/sensor/lidar_lite.html), [rangefinders](https://docs.px4.io/main/en/sensor/rangefinders.html), [DShot](https://docs.px4.io/main/en/peripherals/dshot.html), [1.18 release notes](https://docs.px4.io/main/en/releases/1.18.html), [SiK radio](https://docs.px4.io/main/en/telemetry/sik_radio.html), [external position estimation](https://docs.px4.io/main/en/ros/external_position_estimation.html), [offboard control](https://docs.px4.io/main/en/ros/offboard_control.html), [tunes](https://docs.px4.io/main/en/getting_started/tunes), source of [v1.15.4](https://github.com/PX4/PX4-Autopilot/tree/v1.15.4), [v1.16.0](https://github.com/PX4/PX4-Autopilot/tree/v1.16.0) and [v1.18.0](https://github.com/PX4/PX4-Autopilot/tree/v1.18.0).
+- PX4. [X500 V2 build](https://docs.px4.io/main/en/frames_multicopter/holybro_x500v2_pixhawk6c.html) (shown with a 6C), [Pixhawk 6X and its serial ports](https://docs.px4.io/main/en/flight_controller/pixhawk6x.html), [radio setup](https://docs.px4.io/main/en/config/radio.html), [arming](https://docs.px4.io/main/en/advanced_config/prearm_arm_disarm.html), [safety](https://docs.px4.io/main/en/config/safety), [actuators](https://docs.px4.io/main/en/config/actuators.html), [ESC calibration](https://docs.px4.io/main/en/advanced_config/esc_calibration.html), [LIDAR-Lite](https://docs.px4.io/main/en/sensor/lidar_lite.html), [rangefinders](https://docs.px4.io/main/en/sensor/rangefinders.html), [DShot](https://docs.px4.io/main/en/peripherals/dshot.html), [1.18 release notes](https://docs.px4.io/main/en/releases/1.18.html), [SiK radio](https://docs.px4.io/main/en/telemetry/sik_radio.html), [external position estimation](https://docs.px4.io/main/en/ros/external_position_estimation.html), [offboard control](https://docs.px4.io/main/en/ros/offboard_control.html), [tunes](https://docs.px4.io/main/en/getting_started/tunes), source of [v1.15.4](https://github.com/PX4/PX4-Autopilot/tree/v1.15.4), [v1.16.0](https://github.com/PX4/PX4-Autopilot/tree/v1.16.0) and [v1.18.0](https://github.com/PX4/PX4-Autopilot/tree/v1.18.0).
 - Hardware. [Holybro X500 V2 kit](https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2), [Garmin LIDAR-Lite v3 manual](https://static.garmin.com/pumac/LIDAR_Lite_v3_Operation_Manual_and_Technical_Specifications.pdf), [R81 setup, CTU MRS](https://ctu-mrs.github.io/docs/hardware/radios/r81_receiver_setup/), EdgeTX [hardware page](https://manual.edgetx.org/color-radios/radio-settings/hardware), [new model](https://manual.edgetx.org/color-radios/select-model), [internal RF](https://manual.edgetx.org/color-radios/model-settings/model-setup/internal-external-rf) and [mixes](https://manual.edgetx.org/color-radios/model-settings/inputs-mixes-and-outputs/mixes), [frequency tuning of the multi module](https://github.com/pascallanger/DIY-Multiprotocol-TX-Module/blob/master/docs/Frequency_Tuning.md), [QGroundControl install](https://docs.qgroundcontrol.com/master/en/qgc-user-guide/getting_started/download_and_install.html).
 - Jetson and camera. [Orin power modes, Jetson Linux r36.4.3](https://docs.nvidia.com/jetson/archives/r36.4.3/DeveloperGuide/SD/PlatformPowerAndPerformance/JetsonOrinNanoSeriesJetsonOrinNxSeriesAndJetsonAgxOrinSeries.html), [librealsense on Jetson](https://github.com/realsenseai/librealsense/blob/master/doc/installation_jetson.md), [Orin UART on JetPack 6, NVIDIA forum 299825](https://forums.developer.nvidia.com/t/orin-nano-jetpack-6-0-uart1-issue/299825), [MAVROS px4.launch](https://github.com/mavlink/mavros/blob/ros2/mavros/launch/px4.launch).
 - pairs. [pairs_uav_system](https://github.com/pairs-lab/pairs_uav_system), [pairs_uav_core](https://github.com/pairs-lab/pairs_uav_core), [pairs_uav_px4_api](https://github.com/pairs-lab/pairs_uav_px4_api), [pairs_uav_state_estimators](https://github.com/pairs-lab/pairs_uav_state_estimators), [pairs_multirotor_simulator](https://github.com/pairs-lab/pairs_multirotor_simulator).
