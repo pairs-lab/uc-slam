@@ -321,7 +321,7 @@ listener distance_sensor
 listener vehicle_local_position
 ```
 
-**Check.** The device is at `0x62`. `current_distance` follows the true height when you lift the frame (0.5 m reads near 0.5). The `z` of `vehicle_local_position` follows too (negative is up). With range height, `z` is close to minus `dist_bottom`. If not, check `EKF2_HGT_REF` and `EKF2_RNG_CTRL` (both 2) and reboot. `xy_valid: False` is normal until vision runs (part D).
+**Check.** The device is at `0x62`. Compare `current_distance` with a tape measure at 0.5, 1.0 and 1.5 m. From 1 m up it should be within about 3 cm. Below 1 m the sensor is not linear and can read too high close to the surface. The `z` of `vehicle_local_position` follows too (negative is up). With range height, `z` is close to minus `dist_bottom`. If not, check `EKF2_HGT_REF` and `EKF2_RNG_CTRL` (both 2) and reboot. `xy_valid: False` is normal until vision runs (part D).
 
 ## 9 Props on and first hovers
 
