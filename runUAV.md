@@ -143,11 +143,13 @@ Set in **Vehicle Setup, Parameters**, then reboot.
 
 | Parameter | Value | Why |
 |---|---|---|
-| `EKF2_GPS_CTRL` | 0 | no GPS fusion |
+| `EKF2_GPS_CTRL` | 0, all boxes empty | no GPS fusion |
 | `SYS_HAS_MAG` | 0 | arming needs no compass |
 | `EKF2_MAG_TYPE` | 5 (None) | no compass fusion. Steel indoors bends the field. Heading comes from vision in part D |
-| `COM_ARM_WO_GPS` | 1 | arming without GPS allowed. It is the default, check it |
+| `COM_ARM_WO_GPS` | 1 (allow, with warning) | arming without GPS allowed. It is the default, check it |
 | `CBRK_IO_SAFETY` | 22027 | the default, check it. The safety switch on the GPS module is off and you never press it. 0 turns it on |
+
+QGroundControl shows `EKF2_GPS_CTRL` with tick boxes and saves only the boxes. A 0 typed in the field is ignored. Untick every box, then Save, or type `param set EKF2_GPS_CTRL 0` in **Analyze Tools, MAVLink Console**. PX4 1.18 also has `EKF2_SENS_EN`. Leave it at 8191, because vision and the LIDAR need it later.
 
 Then **Vehicle Setup, Sensors**, with the vehicle off the ground and still.
 
