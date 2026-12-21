@@ -347,9 +347,10 @@ Battery out. Fit the props (table of section 1) and tighten the nuts. Battery in
 Indoors in a net or a large clear room, or outdoors in open space. Nobody within 5 m.
 
 1. Stand behind the vehicle, facing the same way.
-2. Arm in Stabilized. Raise the throttle slowly. Hover at 1 m for 20 s. Land, disarm.
-3. Next flight, the same in Altitude mode. The height now comes from the LIDAR.
-4. Download each log (**Analyze Tools, Log Download**).
+2. Arm in Stabilized. Hold the left stick in the bottom right corner for 1 s, then let it return to the bottom centre. The motors idle. PX4 disarms after about 10 s without takeoff.
+3. Move the left stick straight up, smoothly, until the vehicle lifts off near the middle of the stick. Hover at 1 m for 20 s. Lower the stick gently to land, then hold the bottom left corner for 1 s to disarm.
+4. Next flight, the same in Altitude mode. Put SA in the middle before arming. Above the middle of the stick it climbs, at the middle it holds the height, below it descends. The height now comes from the LIDAR.
+5. Download each log (**Analyze Tools, Log Download**).
 
 No Position mode yet, it needs vision (part D). If it gets dangerous, flip SF.
 
