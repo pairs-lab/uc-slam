@@ -57,7 +57,8 @@ Do not start part D before part A flies well. A shaky airframe and a new estimat
 
 | Part | Status |
 |---|---|
-| Airframe steps | written from the PX4, Holybro, RadioMaster and Garmin docs. Not run on this vehicle |
+| Airframe steps | run on this vehicle up to arming with the props off. The first hover is open |
+| Switches, Land, kill, signal loss (section 5) | flown in the PX4 1.18 simulator with the same settings. The TX16S as a USB joystick is not tried yet |
 | UC-SLAM on the Jetson | tested on the x86 desktop and in the `ucslam:humble` container. Never on the Orin |
 | Stereo-inertial tracking | EuRoC replays on the desktop only. Never on D455 data |
 | Bridge, MAVROS, PX4 | unit tests and replays, the `odometry` output included. Never with MAVROS or PX4 |
@@ -188,18 +189,19 @@ The model
 | 6 | press **MDL**, tab **Model Setup** | model name `X500` |
 | 7 | Model Setup, **Internal RF** | mode **Multi**, protocol **FrSky**, sub-protocol **D8** (the radio then shows FrSky D). Not FrSkyX2, FrSkyL or FrSkyRX. Set channels CH1 to CH8, a free receiver number. If there is a Failsafe field, set **Receiver** |
 | 8 | Model Setup, **Trims** | reset them to zero and never use them. PX4 does the trimming |
-| 9 | Model Setup, **Pre-start checks** | throttle state on, and SA, SB and SF in the up position. The radio then warns you when a switch is wrong |
+| 9 | Model Setup, **Pre-start checks** | throttle state on, and SA, SB, SD and SF in the up position. The radio then warns you when a switch is wrong |
 | 10 | tab **Mixes**, **+** | one line each for CH5, CH6 and CH7 as below, weight 100 |
+| 11 | tab **Mixes**, CH5, add a second line below SA | source **MAX**, weight **-60**, switch **SD down**, multiplex **Replace**. This is the Land switch |
 
 | Channel | Source | Use | PX4 parameter (section 5.4) |
 |---|---|---|---|
 | CH1 to CH4 | the sticks, already in a blank model | roll, pitch, throttle, yaw | found by the calibration |
-| CH5 | SA, 3 positions | flight mode | `RC_MAP_FLTMODE` 5 |
+| CH5 | SA, 3 positions, and SD down | flight mode, Land | `RC_MAP_FLTMODE` 5 |
 | CH6 | SF, 2 positions | kill switch, down stops the motors | `RC_MAP_KILL_SW` 6 |
 | CH7 | SB, 3 positions | offboard switch for part E, only down is on | `RC_MAP_OFFB_SW` 7 |
 | CH8 | free | spare | |
 
-**Check.** Hold **TELE** for the channel monitor. Each stick moves one of CH1 to CH4 over the whole range. SA gives -100, 0 and 100 on CH5. SF and SB give 100 on CH6 and CH7 only when they are down.
+**Check.** Hold **TELE** for the channel monitor. Each stick moves one of CH1 to CH4 over the whole range. SA gives -100, 0 and 100 on CH5, and SD down gives -60 at every position of SA. SF and SB give 100 on CH6 and CH7 only when they are down.
 
 ### 5.2 Bind the R81
 
@@ -220,16 +222,18 @@ If it does not bind, change **RF freq. fine tune** on the Internal RF page in st
 
 ### 5.4 Flight modes, kill, arming
 
-**Vehicle Setup, Flight Modes.** **Mode Channel** 5, **Emergency Kill switch** 6, **Offboard switch** 7. Leave **Arm switch** Unassigned. On channel 5 it would arm and disarm the motors with SA, also in flight. An arm switch also sets `MAN_ARM_GESTURE` to 0 and PX4 does not set it back, so check that it is 1. PX4 has six mode slots. A 3-position switch reaches slots 1, 4 and 6.
+**Vehicle Setup, Flight Modes.** **Mode Channel** 5, **Emergency Kill switch** 6, **Offboard switch** 7. Leave **Arm switch** Unassigned. On channel 5 it would arm and disarm the motors with SA, also in flight. An arm switch also sets `MAN_ARM_GESTURE` to 0 and PX4 does not set it back, so check that it is 1. PX4 has six mode slots. A 3-position switch reaches slots 1, 4 and 6. The value -60 of SD reaches slot 2.
 
-| SA | Slot in QGroundControl | Mode | Needs |
+| Switch | Slot in QGroundControl | Mode | Needs |
 |---|---|---|---|
-| up | Flight Mode 1 | Stabilized | nothing. The pilot holds everything |
-| middle | Flight Mode 4 | Altitude | a height estimate (LIDAR, section 8) |
-| down | Flight Mode 6 | Position | a position estimate (vision, part D) |
+| SA up | Flight Mode 1 | Stabilized | nothing. The pilot holds everything |
+| SA middle | Flight Mode 4 | Altitude | a height estimate (LIDAR, section 8) |
+| SA down | Flight Mode 6 | Position | a position estimate (vision, part D) |
+| SD down | Flight Mode 2 | Land | a position estimate (vision, part D). Refused before that |
 
 - Arm with throttle down and yaw right, held for 1 s. Disarm with throttle down and yaw left.
-- SF down stops the motors at once. Flipped back within 5 s the motors restart. After that the vehicle disarms.
+- SF down stops the motors at once. Flipped back within 5 s the motors restart. After that the vehicle disarms. "Flight termination active" means that SF is still down.
+- Set `COM_RC_IN_MODE` to 0 (RC only). Then a joystick in QGroundControl (section 5.7) can never control the real vehicle.
 
 **Check.** Props off. Flip SA and see the mode change in QGroundControl. Flip SF and see the kill state. Find SF without looking. Offboard on SB is refused until part E, which is expected.
 
@@ -244,8 +248,88 @@ Props off, disarmed. Switch the TX16S off, then on again.
 | After a loss in flight | PX4 |
 |---|---|
 | 0.5 s (`COM_RC_LOSS_T`) | reports the loss |
-| the next 5 s (`COM_FAIL_ACT_T`) | holds, the link may come back |
-| then | lands (`NAV_RCL_ACT`, section 6). Also in Offboard |
+| then at once | lands (`NAV_RCL_ACT`, section 6). Also in Offboard. Without a position it comes straight down and drifts |
+
+PX4 waits 5 s (`COM_FAIL_ACT_T`) only when Hold mode is available. Hold needs a global position, so this vehicle never waits.
+
+### 5.6 What the sticks and switches do
+
+Mode 2. Left and right are seen from the vehicle, so stand behind it.
+
+| Stick | Move | Control | The vehicle |
+|---|---|---|---|
+| left | up, down | throttle | climbs, descends |
+| left | left, right | yaw | turns its nose |
+| right | forward, back | pitch | moves forward, back |
+| right | left, right | roll | moves left, right |
+
+| Mode | Left stick up and down | Right stick released |
+|---|---|---|
+| Stabilized | motor power. The hover point is near the middle | level, but drifts |
+| Altitude | climb speed. The middle holds the height | level, but drifts |
+| Position | as in Altitude | stops and holds its place |
+
+The left stick stays where you leave it, the right one springs back. Before you switch from Stabilized to Altitude in the air, keep the left stick near the middle.
+
+| Emergency | Do | Works |
+|---|---|---|
+| it drifts or turns the wrong way | right stick against it, then land | always |
+| the autopilot or Offboard does something strange | SB up, SA middle (Altitude), then land by stick | always |
+| land by itself | **SD down**. SD up gives you the control back | from part D |
+| danger for people | **SF down**. The motors stop and it falls | always |
+| the radio is lost | nothing. PX4 lands | always |
+
+Do not assign Return or Loiter to a switch. Both need a global position, and Return would first climb to 30 m (`RTL_RETURN_ALT`). SC, SE, SG and SH stay free. Few switches are easier to find in an emergency.
+
+### 5.7 Practise in the simulator
+
+PX4 1.18 with a simulated X500 in Gazebo on the laptop. You fly it with the real TX16S over USB. The arming, the sticks and the modes are the same.
+
+**Unplug the Pixhawk first.** Never connect the real vehicle while you practise.
+
+**On the TX16S, once.** Hold the X500 model, **Duplicate model**, select the copy and name it `SIM`.
+
+| Where | Set |
+|---|---|
+| Model Setup, Internal RF | mode **OFF**, so it cannot reach the real vehicle |
+| Mixes, CH9 to CH13, one line each | source **MAX**, weight 100, switch **SA up**, **SA middle**, **SA down**, **SD down**, **SF down**. They become joystick buttons |
+
+**Start the simulator.** The image takes about 3 GB of disk.
+
+```bash
+xhost +local:root
+docker run --rm -it --name px4_sim --network host --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all \
+  -e DISPLAY="$DISPLAY" -v /tmp/.X11-unix:/tmp/.X11-unix px4io/px4-sitl-gazebo:v1.18.0 -i 1
+```
+
+A Gazebo window opens with the X500, and QGroundControl connects to it as vehicle 2. `Ctrl+C` stops it.
+
+**Connect the radio, once**
+
+1. Select the `SIM` model, plug the USB cable into the TX16S and choose **USB Joystick (HID)** on its screen.
+2. QGroundControl, **Vehicle Configuration, Joystick**. Pick the radio and calibrate it.
+3. In the **Advanced** tab choose **Full down stick is zero throttle**.
+4. In the **Buttons** tab, flip a switch, see which button lights up and assign it.
+
+| Switch | Button action |
+|---|---|
+| SA up, middle, down | Stabilized, Altitude, Position |
+| SD down | Land |
+| SF down | Emergency Stop |
+
+If an axis only moves half of its range, turn on **Use as raw joystick** and calibrate again.
+
+| Exercise | Until |
+|---|---|
+| arm, release the corner, disarm (section 9.3) | 10 times without thinking |
+| Altitude. Take off, hover at 1 m for 30 s, land | 10 good landings in a row |
+| Stabilized, the same | 10 good landings in a row |
+| Altitude. Fly a 3 m square, nose away from you | it stays inside your square |
+| somebody says "kill" or "land" in the flight | the right switch within 1 s, without looking |
+
+The simulator has GPS, so Position and Land always work there. On the real vehicle they need part D. The real hover point and drift also differ.
+
+**After practice.** Turn the joystick off in QGroundControl, unplug the radio, and select the `X500` model again.
 
 ## 6 Battery and safety parameters
 
@@ -337,12 +421,14 @@ Battery out. Fit the props (table of section 1) and tighten the nuts. Battery in
 |---|---|
 | props tight and the right way round, frame screws tight | yes |
 | battery strapped, leads clear of the props | yes |
-| TX16S on, X500 model, throttle down, SA up (Stabilized), SB up | yes |
+| TX16S on, X500 model, throttle down, SA up (Stabilized), SB, SD and SF up | yes |
 | QGroundControl "Ready to Fly", no red warning | yes |
 | battery voltage matches your meter | yes |
 | you reach SF without looking | yes |
 
 ### 9.3 Hovers
+
+Practise in the simulator first (section 5.7).
 
 Indoors in a net or a large clear room, or outdoors in open space. Nobody within 5 m.
 
@@ -1106,6 +1192,8 @@ mkdir -p $D && rsync -a uav:ucslam_out uav:ucslam_bags $D/
 | the R81 does not bind | ELRS version of the TX16S, or frequency offset | internal RF type (5.1), RF freq. fine tune (5.2) |
 | SA does not give the right mode | mode set in the wrong slot | slots 1, 4 and 6 (section 5.4) |
 | will not arm, no reason shown | safety switch turned on | `CBRK_IO_SAFETY` 22027 (section 4) |
+| "Flight termination active" | kill switch is down | SF up |
+| "Switching to Land is currently not available" | no position estimate | normal before part D. Land by stick |
 | will not arm, compass or GPS error | section 4 not applied | `SYS_HAS_MAG` 0, `EKF2_GPS_CTRL` 0, reboot |
 | the motors do not spin in the test | no battery, wrong PWM port, or no output assigned | the table of section 7.1, then section 7.2 |
 | one motor turns the wrong way | motor wires | swap two of the three |
@@ -1147,7 +1235,7 @@ Mono mode settles after 76 s of map time (stereo after 16 s). Fly it with `px4:=
 
 ## 27 Sources
 
-- PX4. [X500 V2 build](https://docs.px4.io/main/en/frames_multicopter/holybro_x500v2_pixhawk6c.html) (shown with a 6C), [Pixhawk 6X and its serial ports](https://docs.px4.io/main/en/flight_controller/pixhawk6x.html), [radio setup](https://docs.px4.io/main/en/config/radio.html), [arming](https://docs.px4.io/main/en/advanced_config/prearm_arm_disarm.html), [safety](https://docs.px4.io/main/en/config/safety), [actuators](https://docs.px4.io/main/en/config/actuators.html), [ESC calibration](https://docs.px4.io/main/en/advanced_config/esc_calibration.html), [LIDAR-Lite](https://docs.px4.io/main/en/sensor/lidar_lite.html), [rangefinders](https://docs.px4.io/main/en/sensor/rangefinders.html), [DShot](https://docs.px4.io/main/en/peripherals/dshot.html), [1.18 release notes](https://docs.px4.io/main/en/releases/1.18.html), [SiK radio](https://docs.px4.io/main/en/telemetry/sik_radio.html), [external position estimation](https://docs.px4.io/main/en/ros/external_position_estimation.html), [offboard control](https://docs.px4.io/main/en/ros/offboard_control.html), [tunes](https://docs.px4.io/main/en/getting_started/tunes), source of [v1.15.4](https://github.com/PX4/PX4-Autopilot/tree/v1.15.4), [v1.16.0](https://github.com/PX4/PX4-Autopilot/tree/v1.16.0) and [v1.18.0](https://github.com/PX4/PX4-Autopilot/tree/v1.18.0).
-- Hardware. [Holybro X500 V2 kit](https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2), [Garmin LIDAR-Lite v3 manual](https://static.garmin.com/pumac/LIDAR_Lite_v3_Operation_Manual_and_Technical_Specifications.pdf), [R81 setup, CTU MRS](https://ctu-mrs.github.io/docs/hardware/radios/r81_receiver_setup/), EdgeTX [hardware page](https://manual.edgetx.org/color-radios/radio-settings/hardware), [new model](https://manual.edgetx.org/color-radios/select-model), [internal RF](https://manual.edgetx.org/color-radios/model-settings/model-setup/internal-external-rf) and [mixes](https://manual.edgetx.org/color-radios/model-settings/inputs-mixes-and-outputs/mixes), [frequency tuning of the multi module](https://github.com/pascallanger/DIY-Multiprotocol-TX-Module/blob/master/docs/Frequency_Tuning.md), [QGroundControl install](https://docs.qgroundcontrol.com/master/en/qgc-user-guide/getting_started/download_and_install.html).
+- PX4. [X500 V2 build](https://docs.px4.io/main/en/frames_multicopter/holybro_x500v2_pixhawk6c.html) (shown with a 6C), [Pixhawk 6X and its serial ports](https://docs.px4.io/main/en/flight_controller/pixhawk6x.html), [radio setup](https://docs.px4.io/main/en/config/radio.html), [arming](https://docs.px4.io/main/en/advanced_config/prearm_arm_disarm.html), [safety](https://docs.px4.io/main/en/config/safety), [actuators](https://docs.px4.io/main/en/config/actuators.html), [ESC calibration](https://docs.px4.io/main/en/advanced_config/esc_calibration.html), [LIDAR-Lite](https://docs.px4.io/main/en/sensor/lidar_lite.html), [rangefinders](https://docs.px4.io/main/en/sensor/rangefinders.html), [DShot](https://docs.px4.io/main/en/peripherals/dshot.html), [1.18 release notes](https://docs.px4.io/main/en/releases/1.18.html), [SiK radio](https://docs.px4.io/main/en/telemetry/sik_radio.html), [ready-made simulator](https://docs.px4.io/main/en/simulation/px4_sitl_prebuilt_packages.html), [external position estimation](https://docs.px4.io/main/en/ros/external_position_estimation.html), [offboard control](https://docs.px4.io/main/en/ros/offboard_control.html), [tunes](https://docs.px4.io/main/en/getting_started/tunes), source of [v1.15.4](https://github.com/PX4/PX4-Autopilot/tree/v1.15.4), [v1.16.0](https://github.com/PX4/PX4-Autopilot/tree/v1.16.0) and [v1.18.0](https://github.com/PX4/PX4-Autopilot/tree/v1.18.0).
+- Hardware. [Holybro X500 V2 kit](https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2), [Garmin LIDAR-Lite v3 manual](https://static.garmin.com/pumac/LIDAR_Lite_v3_Operation_Manual_and_Technical_Specifications.pdf), [R81 setup, CTU MRS](https://ctu-mrs.github.io/docs/hardware/radios/r81_receiver_setup/), EdgeTX [hardware page](https://manual.edgetx.org/color-radios/radio-settings/hardware), [new model](https://manual.edgetx.org/color-radios/select-model), [internal RF](https://manual.edgetx.org/color-radios/model-settings/model-setup/internal-external-rf) [mixes](https://manual.edgetx.org/color-radios/model-settings/inputs-mixes-and-outputs/mixes) and [USB joystick](https://manual.edgetx.org/color-radios/model-settings/model-setup/usb-joystick), [frequency tuning of the multi module](https://github.com/pascallanger/DIY-Multiprotocol-TX-Module/blob/master/docs/Frequency_Tuning.md), [QGroundControl install](https://docs.qgroundcontrol.com/master/en/qgc-user-guide/getting_started/download_and_install.html) and [joystick](https://docs.qgroundcontrol.com/master/en/qgc-user-guide/setup_view/joystick.html).
 - Jetson and camera. [Orin power modes, Jetson Linux r36.4.3](https://docs.nvidia.com/jetson/archives/r36.4.3/DeveloperGuide/SD/PlatformPowerAndPerformance/JetsonOrinNanoSeriesJetsonOrinNxSeriesAndJetsonAgxOrinSeries.html), [librealsense on Jetson](https://github.com/realsenseai/librealsense/blob/master/doc/installation_jetson.md), [Orin UART on JetPack 6, NVIDIA forum 299825](https://forums.developer.nvidia.com/t/orin-nano-jetpack-6-0-uart1-issue/299825), [MAVROS px4.launch](https://github.com/mavlink/mavros/blob/ros2/mavros/launch/px4.launch).
 - pairs. [pairs_uav_system](https://github.com/pairs-lab/pairs_uav_system), [pairs_uav_core](https://github.com/pairs-lab/pairs_uav_core), [pairs_uav_px4_api](https://github.com/pairs-lab/pairs_uav_px4_api), [pairs_uav_state_estimators](https://github.com/pairs-lab/pairs_uav_state_estimators), [pairs_multirotor_simulator](https://github.com/pairs-lab/pairs_multirotor_simulator).
