@@ -294,7 +294,8 @@ PX4 1.18 with a simulated X500 in Gazebo on the laptop. You fly it with the real
 | Model Setup, Internal RF | mode **OFF**, so it cannot reach the real vehicle |
 | Mixes, CH3 and CH5 | move the throttle line from CH3 to CH5 (source **Thr**, weight 100) and leave CH3 empty. Over USB the radio is a game pad, and CH3 would be a trigger with half the range |
 | Mixes, CH6 to CH8 | delete the lines, so the calibration cannot take a switch for a stick |
-| Mixes, CH9 to CH13, one line each | source **MAX**, weight 100, switch **SA up**, **SA middle**, **SA down**, **SD down**, **SF down**. They become joystick buttons 0 to 4 |
+| Mixes, one line each in CH9, CH10, CH12, CH13 and CH15 | source **MAX**, weight 100, switch **SA up**, **SA middle**, **SD down**, **SF down** and **SA down**. They become joystick buttons |
+| Mixes, CH11, CH14 and CH16 | empty. QGroundControl cannot see CH11 and CH14, and a line on CH16 is a button that is always pressed |
 
 **Start the simulator.** The image takes about 3 GB of disk.
 
@@ -309,15 +310,19 @@ A Gazebo window opens with the X500, and QGroundControl connects to it as vehicl
 **Connect the radio, once**
 
 1. Select the `SIM` model, plug the USB cable into the TX16S and choose **USB Joystick (HID)** on its screen.
-2. QGroundControl, **Vehicle Configuration, Joystick**. Pick the radio, transmitter mode 2, and calibrate it. At each step move only the stick the picture shows. Then the throttle bar must follow the left stick up and down.
-3. In the **Advanced** tab choose **Full down stick is zero throttle**.
-4. In the **Buttons** tab, flip a switch, see which button lights up and assign it. The Flight Modes page is not used in the simulator.
+2. QGroundControl, **Vehicle Configuration, Joystick**. Pick the radio and **Mode 2**, then **Calibrate**. Keep all sticks still in the middle at the first step, because any move there becomes a dead zone. Then move only the stick the picture shows. Afterwards the throttle bar must follow the left stick up and down.
+3. **Settings** tab. Leave **Center stick is zero throttle** off. Turn on **Advanced Settings** and turn off **Deadband**.
+4. **Buttons** tab. Flip each switch, see which button lights up and give it the action below. The Flight Modes page is not used in the simulator.
 
-| Switch | Button action |
-|---|---|
-| SA up, middle, down | Stabilized, Altitude, Position |
-| SD down | Land |
-| SF down | Emergency Stop |
+| Switch | Button | Action |
+|---|---|---|
+| SA up | 0 | Stabilized |
+| SA middle | 1 | Altitude |
+| SA down | 9 | Position |
+| SD down | 2 | Land |
+| SF down | 3 | Emergency Stop |
+
+QGroundControl sends the sticks to the simulator only while the Joystick page is closed.
 
 If the calibration waits at the throttle step, the throttle is still on CH3.
 
