@@ -218,7 +218,7 @@ If it does not bind, change **RF freq. fine tune** on the Internal RF page in st
 
 **Vehicle Setup, Radio.** Pick mode 2 and press Calibrate. Follow the screen, and at the end move SA, SB and SF through all their positions.
 
-**Check.** Each stick moves the right bar over its whole range. Throttle low is at the bottom.
+**Check.** Each stick moves the right bar over its whole range. Throttle low is at the bottom. QGroundControl lists 18 channels, because SBUS always carries 18. Only CH1 to CH8 come from the TX16S. CH16 rises when the link comes up, the others stay fixed.
 
 ### 5.4 Flight modes, kill, arming
 
