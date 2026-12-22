@@ -292,7 +292,8 @@ PX4 1.18 with a simulated X500 in Gazebo on the laptop. You fly it with the real
 | Where | Set |
 |---|---|
 | Model Setup, Internal RF | mode **OFF**, so it cannot reach the real vehicle |
-| Mixes, CH5 to CH8 | delete the lines. Over USB these channels are joystick axes, and the calibration could take a switch for a stick |
+| Mixes, CH3 and CH5 | move the throttle line from CH3 to CH5 (source **Thr**, weight 100) and leave CH3 empty. Over USB the radio is a game pad, and CH3 would be a trigger with half the range |
+| Mixes, CH6 to CH8 | delete the lines, so the calibration cannot take a switch for a stick |
 | Mixes, CH9 to CH13, one line each | source **MAX**, weight 100, switch **SA up**, **SA middle**, **SA down**, **SD down**, **SF down**. They become joystick buttons 0 to 4 |
 
 **Start the simulator.** The image takes about 3 GB of disk.
@@ -318,7 +319,7 @@ A Gazebo window opens with the X500, and QGroundControl connects to it as vehicl
 | SD down | Land |
 | SF down | Emergency Stop |
 
-If an axis only moves half of its range, turn on **Use as raw joystick** and calibrate again.
+If the calibration waits at the throttle step, the throttle is still on CH3.
 
 | Exercise | Until |
 |---|---|
