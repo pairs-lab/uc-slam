@@ -1167,7 +1167,7 @@ python3 ~/ucslam/scripts/jetson/fly_px4_sim.py circle    # or infinity, line, sq
 
 The options of section 23.4 work here too, and `--log FILE` saves the planned and the flown path. Keep QGroundControl off the Joystick page, because without the sticks PX4 flies home and lands. The script talks only to the simulator and refuses the real vehicle.
 
-**Check.** It ends with "landed and disarmed" and "back in Position". In the tests circle and infinity stayed within 0.13 m of the path.
+**Check.** It ends with "landed and disarmed" and "back in Position". In the tests all six paths stayed within 0.13 m of the path and landed within 0.1 m of the take-off spot.
 
 **pairs simulator.** It checks the path, the safety box and your commands, not PX4. The folder `~/pairs_ws/config` on the laptop holds the files of section 22.
 
