@@ -292,7 +292,8 @@ PX4 1.18 with a simulated X500 in Gazebo on the laptop. You fly it with the real
 | Where | Set |
 |---|---|
 | Model Setup, Internal RF | mode **OFF**, so it cannot reach the real vehicle |
-| Mixes, CH9 to CH13, one line each | source **MAX**, weight 100, switch **SA up**, **SA middle**, **SA down**, **SD down**, **SF down**. They become joystick buttons |
+| Mixes, CH5 to CH8 | delete the lines. Over USB these channels are joystick axes, and the calibration could take a switch for a stick |
+| Mixes, CH9 to CH13, one line each | source **MAX**, weight 100, switch **SA up**, **SA middle**, **SA down**, **SD down**, **SF down**. They become joystick buttons 0 to 4 |
 
 **Start the simulator.** The image takes about 3 GB of disk.
 
@@ -307,9 +308,9 @@ A Gazebo window opens with the X500, and QGroundControl connects to it as vehicl
 **Connect the radio, once**
 
 1. Select the `SIM` model, plug the USB cable into the TX16S and choose **USB Joystick (HID)** on its screen.
-2. QGroundControl, **Vehicle Configuration, Joystick**. Pick the radio and calibrate it.
+2. QGroundControl, **Vehicle Configuration, Joystick**. Pick the radio, transmitter mode 2, and calibrate it. At each step move only the stick the picture shows. Then the throttle bar must follow the left stick up and down.
 3. In the **Advanced** tab choose **Full down stick is zero throttle**.
-4. In the **Buttons** tab, flip a switch, see which button lights up and assign it.
+4. In the **Buttons** tab, flip a switch, see which button lights up and assign it. The Flight Modes page is not used in the simulator.
 
 | Switch | Button action |
 |---|---|
