@@ -58,7 +58,7 @@ Do not start part D before part A flies well. A shaky airframe and a new estimat
 | Part | Status |
 |---|---|
 | Airframe steps | run on this vehicle up to arming with the props off. The first hover is open |
-| Switches, Land, kill, signal loss (section 5) | flown in the PX4 1.18 simulator with the same settings. The TX16S as a USB joystick is not tried yet |
+| Switches, Land, kill, signal loss (section 5) | flown in the PX4 1.18 simulator with the same settings. The TX16S as a USB joystick works with QGroundControl 5.1.5, sticks and the five switch buttons checked, not flown yet |
 | UC-SLAM on the Jetson | tested on the x86 desktop and in the `ucslam:humble` container. Never on the Orin |
 | Stereo-inertial tracking | EuRoC replays on the desktop only. Never on D455 data |
 | Bridge, MAVROS, PX4 | unit tests and replays, the `odometry` output included. Never with MAVROS or PX4 |
