@@ -64,7 +64,7 @@ Do not start part D before part A flies well. A shaky airframe and a new estimat
 | Bridge, MAVROS, PX4 | unit tests and replays, the `odometry` output included. Never with MAVROS or PX4 |
 | PX4 parameters and defaults | read in the source of 1.15.4, 1.16.0 and 1.18.0. Not tried on a vehicle |
 | pairs_uav_system on the Jetson | not tried. It needs the crash fix of section 21 |
-| Configs of section 22, paths of section 23.4 | flown in the pairs simulator on the laptop, without PX4 and without UC-SLAM |
+| Configs of section 22, paths of section 23.4 | flown in the pairs simulator on the laptop, without PX4 and without UC-SLAM. The paths also fly on PX4 alone in the PX4 1.18 simulator (section 23.5) |
 | Rate and latency | earlier desktop tests only. 17 to 18.5 Hz from a 20 Hz camera, latency p50 106 ms on a loaded machine. PX4 asks for 30 to 50 Hz |
 
 ---
@@ -333,6 +333,7 @@ If the calibration waits at the throttle step, the throttle is still on CH3.
 | Stabilized, the same | 10 good landings in a row |
 | Altitude. Fly a 3 m square, nose away from you | it stays inside your square |
 | somebody says "kill" or "land" in the flight | the right switch within 1 s, without looking |
+| a path by itself (section 23.5), take over with SA in the middle of it | it hovers and you land it |
 
 The simulator has GPS, so Position and Land always work there. On the real vehicle they need part D. The real hover point and drift also differ.
 
@@ -1144,7 +1145,31 @@ The script refuses a path outside the safety box, a `local_origin` that is not o
 
 ### 23.5 In the simulator first
 
-Fly every new path in the pairs simulator on the laptop. It checks the path, the safety box and your commands, not UC-SLAM or PX4. The folder `~/pairs_ws/config` on the laptop holds the files of section 22.
+Fly every new path in both simulators on the laptop. Neither checks UC-SLAM.
+
+**PX4 simulator.** PX4 flies the path alone, and your TX16S takes over as in a real flight. Start the simulator of section 5.7 with the joystick on, then in a second terminal
+
+```bash
+python3 ~/ucslam/scripts/jetson/fly_px4_sim.py circle    # or infinity, line, square, helix, lawnmower
+```
+
+1. SA down (Position). Wait for "Arm now".
+2. Arm with the left stick down and right, then let go.
+3. 2 s later it climbs to 1 m, flies the path and lands on the take-off spot. In the climb move the left stick slowly to the middle, in about 3 s, so a takeover holds the height.
+
+| You | What happens |
+|---|---|
+| SA to the middle | Altitude, you fly. The script stops |
+| a fast stick move | Position, you fly (`MAN_OVERRIDE_SPD`). So move the sticks slowly while it flies |
+| SD down | Land |
+| SF down | motors stop |
+| Ctrl-C | it hovers in Hold |
+
+The options of section 23.4 work here too, and `--log FILE` saves the planned and the flown path. Keep QGroundControl off the Joystick page, because without the sticks PX4 flies home and lands. The script talks only to the simulator and refuses the real vehicle.
+
+**Check.** It ends with "landed and disarmed" and "back in Position". In the tests circle and infinity stayed within 0.13 m of the path.
+
+**pairs simulator.** It checks the path, the safety box and your commands, not PX4. The folder `~/pairs_ws/config` on the laptop holds the files of section 22.
 
 ```bash
 docker run -it --name pairs_sim -v ~/pairs_ws/config:/config -v ~/ucslam/scripts/jetson:/ucslam:ro \
