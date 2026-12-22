@@ -9,6 +9,9 @@ Modes (launch argument mode):
             Needs configs/d455/d455_stereo_inertial.yaml.
     calib   color + depth aligned to color + IMU, for scripts/jetson/fit_depth_constants.py and
             make_d455_settings.py. No SLAM. Use with record:=true.
+    dataset color + infra1 + infra2 + IMU with the IR emitter off, no SLAM, always recorded, for flights on
+            OptiTrack (runUAV.md 23.6). The bag also gets mocap_topic, the OptiTrack bridge status and the MAVROS
+            pose, odometry, state and IMU, so UC-SLAM and the baselines run on it later in mono or stereo.
 
 Both settings files are written by scripts/jetson/make_d455_settings.py. With depth:=auto the depth node starts only
 when the settings have UCSLAM.PriorNet 1. The domain is UCSLAM.Dataset of the settings (d455color or d455ir).
@@ -36,6 +39,7 @@ Examples:
     ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false        # camera only, for the settings
     ros2 launch ucslam_ros ucslam_d455.launch.py mode:=mono engine:=$HOME/engines/da2b.plan
     ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo px4:=true base_z:=-0.05 record:=true
+    ros2 launch ucslam_ros ucslam_d455.launch.py mode:=dataset bag_name:=circle imu_chip:=bmi055
 
 Needs realsense2_camera 4.54 or newer (launch arguments rgb_camera.color_profile, depth_module.depth_profile,
 depth_module.infra_profile). UCSLAM_REPO must point to the repository.
@@ -43,6 +47,7 @@ depth_module.infra_profile). UCSLAM_REPO must point to the repository.
 import datetime
 import os
 import re
+import shutil
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, GroupAction, IncludeLaunchDescription, LogInfo, \
@@ -58,7 +63,7 @@ BASE = ("base_x", "base_y", "base_z", "base_roll", "base_pitch", "base_yaw")
 BACKENDS = ("torch-fp32", "torch-fp16", "trt-fp16", "trt-fp32")
 
 ARGS = [
-    ("mode", "mono", "mono, stereo or calib, see the file docstring"),
+    ("mode", "mono", "mono, stereo, calib or dataset, see the file docstring"),
     ("slam", "true", "start UC-SLAM. false: camera only (to record, or to run make_d455_settings.py --live)"),
     ("settings", "", "UC-SLAM settings, empty: configs/d455/d455_mono_inertial.yaml or d455_stereo_inertial.yaml"),
     ("vocabulary", "", "ORB vocabulary, empty: the default of ucslam.launch.py"),
@@ -101,6 +106,9 @@ ARGS = [
     ("record", "false", "record a bag (mcap) of the camera, IMU, tf and UC-SLAM topics"),
     ("record_images", "true", "with record: also the images (about 2 GB per minute in mono and calib)"),
     ("bag_dir", os.path.join(os.path.expanduser("~"), "ucslam_bags"), "parent folder of the recorded bags"),
+    ("bag_name", "", "name of the bag folder before its time, empty: d455_<mode>"),
+    ("record_extra", "", "with record: more topics to record, separated by spaces"),
+    ("mocap_topic", "/vrpn_mocap/x500/pose", "OptiTrack pose, recorded in mode dataset"),
     ("px4", "false", "start the ucslam_px4 bridge to MAVROS"),
     ("px4_output", "vision_pose", "vision_pose (/mavros/vision_pose/pose) or odometry (/mavros/odometry/out)"),
     ("px4_params_file", "", "parameter file of the bridge, empty: config/px4_bridge.yaml of ucslam_px4"),
@@ -175,8 +183,8 @@ def _setup(context):
     if not REPO or not os.path.isdir(D455):
         raise RuntimeError(f"UCSLAM_REPO is {REPO!r}, and {D455} is not a folder. Set UCSLAM_REPO to the root of the "
                            "UC-SLAM repository (export UCSLAM_REPO=$HOME/ucslam) and launch again")
-    if mode not in ("mono", "stereo", "calib"):
-        raise RuntimeError(f"mode must be mono, stereo or calib, got {mode!r}")
+    if mode not in ("mono", "stereo", "calib", "dataset"):
+        raise RuntimeError(f"mode must be mono, stereo, calib or dataset, got {mode!r}")
     if v["imu_chip"] not in ACCEL_FPS and v["imu_chip"] != "auto" and not v["accel_fps"]:
         raise RuntimeError(f"imu_chip must be auto, bmi055 or bmi085, got {v['imu_chip']!r}")
     profile = f"{v['width']}x{v['height']}x{v['fps']}"
@@ -206,7 +214,12 @@ def _setup(context):
         if mode in ("mono", "calib"):
             rs.update({"enable_color": "true", "rgb_camera.color_profile": profile,
                        "rgb_camera.enable_auto_exposure": v["auto_exposure"]})
-        if mode == "mono":
+        if mode == "dataset":
+            rs.update({"enable_color": "true", "rgb_camera.color_profile": profile,
+                       "rgb_camera.enable_auto_exposure": v["auto_exposure"], "enable_depth": "false",
+                       "enable_infra1": "true", "enable_infra2": "true", "depth_module.infra_profile": profile,
+                       "config_file": os.path.join(D455, "realsense_stereo.yaml")})
+        elif mode == "mono":
             rs.update({"enable_depth": "false"})
         elif mode == "calib":
             rs.update({"enable_depth": "true", "depth_module.depth_profile": profile, "align_depth.enable": "true",
@@ -218,7 +231,7 @@ def _setup(context):
         actions.append(_include(os.path.join(rs_share, "launch", "rs_launch.py"), rs))
 
     # ---- UC-SLAM
-    run_slam = flag("slam") and mode != "calib"
+    run_slam = flag("slam") and mode not in ("calib", "dataset")
     if run_slam:
         settings = v["settings"] or os.path.join(
             D455, "d455_stereo_inertial.yaml" if mode == "stereo" else "d455_mono_inertial.yaml")
@@ -313,21 +326,32 @@ def _setup(context):
         actions.append(_include(os.path.join(share, "launch", "px4_bridge.launch.py"), p))
 
     # ---- bag
-    if flag("record"):
+    if flag("record") or mode == "dataset":
         topics = [f"{cam}/color/camera_info", f"{cam}/infra1/camera_info", f"{cam}/infra2/camera_info",
                   f"{cam}/aligned_depth_to_color/camera_info", t_imu, "/tf_static", "/tf"]
         if flag("record_images"):
-            topics += {"mono": [t_color], "stereo": [t_ir1, t_ir2], "calib": [t_color, t_depth]}[mode]
+            topics += {"mono": [t_color], "stereo": [t_ir1, t_ir2], "calib": [t_color, t_depth],
+                       "dataset": [t_color, t_ir1, t_ir2]}[mode]
         if run_slam:
             topics += ["/ucslam/slam_node/odom", "/ucslam/slam_node/pose", "/ucslam/slam_node/status",
                        "/ucslam/depth_request", "/ucslam/depth_prior"]
         if flag("px4"):
+            topics.append("/ucslam/px4_bridge/status")
+        if mode == "dataset":
+            topics += [v["mocap_topic"], "/mocap_bridge/status"]
+        if flag("px4") or mode == "dataset":
             # MAVROS runs in /mavros (its default) or /uav1/mavros (runUAV.md). Absent topics are not recorded.
-            topics += ["/ucslam/px4_bridge/status"] + [f"{ns}/mavros/{t}" for ns in ("", "/uav1") for t in (
-                "vision_pose/pose", "odometry/out", "local_position/pose", "state")]
-        out = os.path.join(os.path.expanduser(v["bag_dir"]), f"d455_{mode}_{datetime.datetime.now():%Y%m%d_%H%M%S}")
+            topics += [f"{ns}/mavros/{t}" for ns in ("", "/uav1") for t in (
+                "vision_pose/pose", "odometry/out", "local_position/pose", "state", "imu/data")]
+        topics += [t for t in v["record_extra"].split() if t not in topics]
+        name = v["bag_name"].strip() or f"d455_{mode}"
+        out = os.path.join(os.path.expanduser(v["bag_dir"]), f"{name}_{datetime.datetime.now():%Y%m%d_%H%M%S}")
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        actions.append(LogInfo(msg=f"ucslam_d455: recording {out}"))
+        free_gb = shutil.disk_usage(os.path.dirname(out)).free / 1e9
+        actions.append(LogInfo(msg=f"ucslam_d455: recording {out}, {free_gb:.0f} GB free"))
+        if mode == "dataset" and free_gb < 20:
+            actions.append(LogInfo(msg=f"ucslam_d455: WARNING only {free_gb:.0f} GB free. Mode dataset writes about "
+                                       "4 GB per minute"))
         actions.append(ExecuteProcess(cmd=["ros2", "bag", "record", "-s", "mcap", "-o", out] + topics,
                                       output="screen", sigterm_timeout="20"))
     return actions

@@ -9,7 +9,8 @@
 # Steps (in this order, each one can run again without harm):
 #   check   read-only: JetPack, CUDA, TensorRT, OpenCV, Python, ROS, power mode, memory, swap, disk, socket buffer,
 #           serial ports, camera, repository state
-#   deps    sudo: ROS 2 apt source (packages.ros.org), ROS and build packages, MAVROS, GeographicLib datasets,
+#   deps    sudo: ROS 2 apt source (packages.ros.org), ROS and build packages, MAVROS, the VRPN client of
+#           OptiTrack (vrpn_mocap), GeographicLib datasets,
 #           RealSense driver from apt (skip with --no-realsense-apt), dialout group. No 'apt upgrade' (it can move
 #           the L4T packages): run it yourself if you want it (runUAV.md section 11)
 #   sysctl  sudo: /etc/sysctl.d/10-cyclone-max.conf (net.core.rmem_max), and ~/.ros/cyclonedds.xml
@@ -350,7 +351,7 @@ step_deps() {
     ros-humble-ros-base ros-humble-rmw-cyclonedds-cpp ros-humble-tf2-ros ros-humble-tf2-ros-py
     ros-humble-message-filters ros-humble-diagnostic-msgs ros-humble-std-srvs ros-humble-nav-msgs
     ros-humble-rosbag2-storage-mcap ros-humble-rosbag2-py python3-colcon-common-extensions
-    ros-humble-mavros ros-humble-mavros-extras
+    ros-humble-mavros ros-humble-mavros-extras ros-humble-vrpn-mocap
     python3-venv python3-pip rsync tmux
     build-essential cmake git pkg-config libeigen3-dev libboost-serialization-dev libssl-dev
     libglew-dev libgl1-mesa-dev libegl1-mesa-dev libjpeg-dev libpng-dev libepoxy-dev libopenblas-dev)

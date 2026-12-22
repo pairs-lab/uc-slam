@@ -9,8 +9,9 @@ pairs core started, x points where its nose pointed at that moment, y to its lef
     python3 fly_trajectory.py infinity --plot infinity.png  draw the path, no ROS needed
     python3 fly_trajectory.py circle --laps 2               fly it, while the vehicle hovers under pairs
 
-Nothing moves before the path passed the pairs safety box and you answered y. Ctrl-C, a pilot takeover or a UC-SLAM
-bridge that stops sending ends the path, and the vehicle hovers.
+Nothing moves before the path passed the pairs safety box and you answered y. Ctrl-C, a pilot takeover or a vision
+bridge that stops sending ends the path, and the vehicle hovers. The bridge is UC-SLAM's, or with --bridge
+/mocap_bridge/status the OptiTrack bridge of runUAV.md 23.6.
 """
 
 import argparse
@@ -196,7 +197,7 @@ def fly(points, args):
     frames = Buffer()
     TransformListener(frames, node)
     if not args.no_vio:
-        listen("bridge", DiagnosticArray, "/ucslam/px4_bridge/status")
+        listen("bridge", DiagnosticArray, args.bridge)
 
     def problem():
         """Why the vehicle must not follow the path now, or an empty string."""
@@ -207,10 +208,10 @@ def fly(points, args):
             return "pairs is not in normal flight (on the ground, landing, or the pilot took over)"
         if not args.no_vio:
             if "bridge" not in last or now - last["bridge"][0] > 3:
-                return "no status from the UC-SLAM bridge"
+                return f"no status from the bridge on {args.bridge}"
             state = {v.key: v.value for v in last["bridge"][1].status[0].values}.get("state", "unknown")
             if state != "sending":
-                return f"UC-SLAM bridge is at {state}"
+                return f"the bridge is at {state}"
         return ""
 
     def ready():
@@ -293,7 +294,7 @@ def fly(points, args):
     except (Exception, KeyboardInterrupt) as e:
         reason = str(e) or type(e).__name__
         say(f"\nSTOPPED: {reason}")
-        if "UC-SLAM" in reason or moving and "no message" in reason:
+        if "bridge" in reason or moving and "no message" in reason:
             say("PILOT, take over now. SB up, and SA to Altitude")
         if moving and last["pairs"][1].flying_normally:
             try:
@@ -321,7 +322,9 @@ def main():
     p.add_argument("--dry-run", action="store_true", help="print the numbers only")
     p.add_argument("--plot", metavar="FILE", help="draw the path into an image and do not fly")
     p.add_argument("--yes", action="store_true", help="do not ask, for the simulator")
-    p.add_argument("--no-vio", action="store_true", help="do not need the UC-SLAM bridge, for the simulator")
+    p.add_argument("--bridge", default="/ucslam/px4_bridge/status", metavar="TOPIC",
+                   help="status of the vision bridge (default UC-SLAM's), /mocap_bridge/status for OptiTrack")
+    p.add_argument("--no-vio", action="store_true", help="do not need a vision bridge, for the simulator")
     args = p.parse_args()
     if min(args.size, args.height, args.speed, args.laps, args.climb) <= 0:
         p.error("--size, --height, --speed, --laps and --climb must be positive")

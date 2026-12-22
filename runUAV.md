@@ -39,6 +39,7 @@ D455 IR stereo + IMU -> slam_node -> px4_bridge -> /uav1/mavros/odometry/out -> 
 PX4 EKF2 = IMU + vision (x, y, yaw) + LIDAR (height)
   part D  PX4 Position mode, flown on the RC
   part E  /uav1/mavros/odometry/in -> pairs passthrough estimator -> pairs control -> PX4 Offboard
+  23.6    OptiTrack -> vrpn_mocap -> mocap_bridge -> /uav1/mavros/odometry/out, in place of UC-SLAM
 ```
 
 ### 0.3 Order of work
@@ -65,6 +66,7 @@ Do not start part D before part A flies well. A shaky airframe and a new estimat
 | PX4 parameters and defaults | read in the source of 1.15.4, 1.16.0 and 1.18.0. Not tried on a vehicle |
 | pairs_uav_system on the Jetson | not tried. It needs the crash fix of section 21 |
 | Configs of section 22, paths of section 23.4 | flown in the pairs simulator on the laptop, without PX4 and without UC-SLAM. The paths also fly on PX4 alone in the PX4 1.18 simulator (section 23.5) |
+| OptiTrack bridge and recorder (section 23.6) | in the `ucslam:humble` container with a fake 120 Hz VRPN stream and fake D455 streams. The holds, the Y-up turn and the bag work. Never with Motive, a D455 or PX4 |
 | Rate and latency | earlier desktop tests only. 17 to 18.5 Hz from a 20 Hz camera, latency p50 106 ms on a loaded machine. PX4 asks for 30 to 50 Hz |
 
 ---
@@ -490,7 +492,7 @@ Run it as your user, not with sudo. It asks for your password when it needs it. 
 | Step | Does |
 |---|---|
 | `check` | read only. JetPack, CUDA, OpenCV, ROS, power mode, swap, `rmem_max`, dialout, serial ports |
-| `deps` | ROS 2 Humble, MAVROS, GeographicLib, RealSense apt driver, dialout. No `apt upgrade`, which can upgrade the L4T packages |
+| `deps` | ROS 2 Humble, MAVROS, the VRPN client of OptiTrack, GeographicLib, RealSense apt driver, dialout. No `apt upgrade`, which can upgrade the L4T packages |
 | `sysctl` | `net.core.rmem_max` and `~/.ros/cyclonedds.xml`. Without them DDS drops images silently |
 | `build` | `./build.sh` (Pangolin, vocabulary, `libORB_SLAM3`). Needs internet the first time |
 | `ws` | `colcon build` into `~/ucslam_ws`, writes `~/ucslam_ws/ucslam_env.sh` |
@@ -1206,6 +1208,128 @@ python3 /ucslam/fly_trajectory.py circle --no-vio
 `tmux attach -t sim` shows the windows and `tmux kill-session -t sim` stops them. Come back later with `docker start -ai pairs_sim`. The apt package does not have the crash fix of section 21, so the simulated vehicle can fall once in a while. Then start the session again.
 
 **Check.** The script ends with "path done, the vehicle hovers above the take-off spot".
+
+### 23.6 OptiTrack flights and recording
+
+In the real test OptiTrack gives PX4 the position and UC-SLAM stays off. Each flight is one bag on the Jetson with the D455 images and IMU, the OptiTrack pose and the PX4 topics. UC-SLAM and the baselines run later on the same bags, with the OptiTrack pose as ground truth. Fly each path in the simulators of section 23.5 first.
+
+```text
+Motive, VRPN port 3883 -> vrpn_mocap -> mocap_bridge.py -> /uav1/mavros/odometry/out -> PX4 EKF2
+D455 color + IR pair + IMU, OptiTrack pose, MAVROS topics -> one bag per flight in ~/ucslam_bags
+```
+
+**Do not start UC-SLAM or its bridge (section 18.3) in these flights.** Both bridges write `/uav1/mavros/odometry/out`. The PX4 parameters of section 17 stay as they are.
+
+**Motive.** The lab has OptiTrack PrimeX 13 cameras over a volume of 3.5 x 6 x 2 m (length, width, height).
+
+| Step | What to do |
+|---|---|
+| Calibration | wand, then the ground plane at the centre of the volume with its X along the 3.5 m side |
+| Markers | 4 to 6 on top of the frame, in a pattern without symmetry, away from the props. Motive must show no other marker on the vehicle. Cover shiny parts with matte tape |
+| Rigid body | the vehicle level on the take-off spot with its nose along +X. Select its markers, create a rigid body and name it `x500`. Its axes are then x forward, y left, z up |
+| Streaming | VRPN on, port 3883, Up Axis Z. Local Interface is the network of the Jetson, not loopback. Allow Motive in the Windows firewall |
+| Network | the Motive PC on a cable to the router of section 14.1 |
+
+**Jetson, once.**
+
+```bash
+sudo apt install ros-humble-vrpn-mocap
+cd ~/ucslam && git pull && scripts/jetson/setup_jetson.sh --steps ws
+python3 scripts/jetson/mocap_bridge.py --test
+```
+
+**Check.** The test ends with `15/15 PASS`. The `ws` step installs the `dataset` mode of the launch.
+
+**Windows.** Those of section 23.1, with three host windows for OptiTrack in place of UC-SLAM. Source `~/ucslam_ws/ucslam_env.sh` in each host window first.
+
+| Window | Command |
+|---|---|
+| 1 hw_api | as in section 23.1 |
+| 2 VRPN client | `ros2 launch vrpn_mocap client.launch.yaml server:=<motive-ip> port:=3883` |
+| 3 OptiTrack bridge | `python3 ~/ucslam/scripts/jetson/mocap_bridge.py` |
+| 4 recorder, one run per flight | `ros2 launch ucslam_ros ucslam_d455.launch.py mode:=dataset imu_chip:=bmi055 bag_name:=line` |
+| 5 to 7 core, autostart, status | as in section 23.1. Start the core when the bridge says `sending` and the vehicle stands on the take-off spot |
+
+`ros2 topic list | grep vrpn` shows the topic of the rigid body. If it is not `/vrpn_mocap/x500/pose`, give the right one to the bridge (`--topic`) and to the recorder (`mocap_topic:=`). Read the bridge with `ros2 topic echo --once /mocap_bridge/status | grep -E 'key|value'`.
+
+| Bridge status key | Expected |
+|---|---|
+| `state` | `settling` for 0.5 s, then `sending` |
+| `rate_in_hz` | the frame rate of Motive, steady |
+| `rate_out_hz` | 40 to 50 |
+| `invalid`, `old`, `jumps`, `frozen`, `lost` | 0 at rest |
+| `x`, `y`, `z`, `yaw_deg` | the newest pose, z up |
+
+The bridge sends nothing while it holds. PX4 then stops vision fusion after 0.4 s.
+
+| State | Cause |
+|---|---|
+| `hold: lost` | no pose for 0.2 s. The rigid body left the view, or the Wi-Fi dropped |
+| `hold: frozen` | the same pose for 0.25 s. Motive lost the rigid body or stopped |
+| `hold: jump` | faster than 3 m/s or 6 rad/s. Motive matched the wrong markers |
+
+After 0.5 s of good poses it sends again. In flight take over at any `hold:` (SB up, SA to Altitude) and land, as in section 20.2.
+
+**Checks with the props off**, before the first flight.
+
+1. Stand the vehicle on the take-off spot with its nose along +X. `yaw_deg` is near 0.
+2. Carry it forward, then to the left, lift it, and turn it left. In turn `x`, `y`, `z` and `yaw_deg` grow. If `y` grows when you lift it, Motive streams Y up. Restart the bridge with `--up y`. If `x` does not grow when you carry it forward, the rigid body is turned. Make it again with the nose along +X, or PX4 flies the wrong way.
+3. The checks of sections 19.1, 19.2 and 23.2 on the OptiTrack pose. `/uav1/mavros/odometry/out` runs at 40 to 50 Hz here.
+
+**Safety box.** Take off at the centre of the volume with the nose along the 3.5 m side (Motive +X). This box in `world_config.yaml` (section 22) keeps 1 m from each side of the volume, and `max_z` keeps the markers under its top.
+
+```yaml
+      horizontal:
+        frame_name: "local_origin"
+        points: [-0.75, -2.0, 0.75, -2.0, 0.75, 2.0, -0.75, 2.0]
+      vertical:
+        frame_name: "local_origin"
+        max_z: 1.6
+        min_z: 0.5
+```
+
+**Fly.** One bag per path.
+
+1. Start window 4 with the name of the path (`bag_name:=circle`). It prints `recording` and the free space.
+2. Take off as in section 23.3, steps 1 to 4.
+3. Fly the path, for example `pairs python3 /ucslam/fly_trajectory.py circle --size 1.4 --bridge /mocap_bridge/status`.
+4. Land (section 23.3, step 6). When it is disarmed, press Ctrl-C once in window 4 and wait until it ends.
+5. Put the vehicle on the mark. Restart core and autostart before the next path.
+
+| Path | Options | Length, time |
+|---|---|---|
+| `line` | `--size 1.4` | 2.8 m, 11 s |
+| `circle` | `--size 1.4` | 5.8 m, 18 s |
+| `square` | `--size 1.4` | 6.7 m, 23 s |
+| `infinity` | `--size 2.8` | 8.5 m, 24 s |
+| `helix` | `--size 1.4` | 10.3 m, 34 s |
+| `lawnmower` | `--size 1.4` | 9.2 m, 32 s |
+| `circle`, bag `circle_center` | `--size 1.4 --heading center` | 5.8 m, 22 s |
+| `circle`, bag `circle_path` | `--size 1.4 --heading path` | 5.8 m, 31 s |
+
+All of them stay within x ±0.7 m and y ±1.4 m, at 1.0 to 1.5 m height. Add `--dry-run` to see a path without flying.
+
+**Also record** these on the same day, with Motive on and the props off.
+
+| Bag | How |
+|---|---|
+| `walk` | carry the vehicle along a circle at take-off height and back to the mark. The first bag, to check the recorder |
+| `kalibr` | move the vehicle slowly in front of the AprilGrid for 60 to 90 s, over all axes. For the camera and IMU calibration of section 12.3, all three cameras |
+
+**Check after the first bag.** `ros2 bag info ~/ucslam_bags/<bag>` lists `color/image_raw`, `infra1/image_rect_raw` and `infra2/image_rect_raw` with their `camera_info` at about 30 per second, `/camera/camera/imu` at about 200 per second, `/vrpn_mocap/x500/pose`, `/mocap_bridge/status` and the `/uav1/mavros` topics.
+
+**Disk.** A bag grows by about 4 GB per minute. Check `df -h ~` on the Jetson before the flights. The launch warns below 20 GB.
+
+**Copy** the bags after the flights, one or a few at a time. Check `df -h ~` on the laptop first.
+
+```bash
+rsync -a --progress uav:ucslam_bags/circle_20261222_101500 ~/ucslam_bags/
+```
+
+The `ucslam` container of `runLaptop.md` sees them in `/root/ucslam_bags`.
+
+**For the evaluation**, note per day the Motive frame rate, the Up Axis, and the offset from the rigid body pivot to the D455 (forward, left, up, in cm). All bag stamps are Jetson time. The VRPN pose is stamped when it reaches the Jetson.
+
 ## 24 After a flight
 
 - Press Ctrl-C once in the UC-SLAM window and wait up to a minute. It saves `f_ucslam.txt`, `kf_ucslam.txt` and the settings in `~/ucslam_out`. Bags are in `~/ucslam_bags`.
