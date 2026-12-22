@@ -156,7 +156,7 @@ Then **Vehicle Setup, Sensors**, with the vehicle off the ground and still.
 
 | Step | What you do |
 |---|---|
-| Accelerometer | six positions, hold each still until it turns green. Not the quick calibration. Afterwards `CAL_ACC0_XSCALE` is not exactly 1 |
+| Accelerometer | six positions, hold each still until it turns green. Not the quick calibration. It ends with "calibration done: accel". The scales stay at 1.0 when the sensor is within 1 %, which is normal |
 | Gyroscope | keep it still |
 | Level horizon | set it level, press OK |
 
