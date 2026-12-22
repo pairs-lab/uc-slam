@@ -10,14 +10,21 @@ nose points when you arm, y to its left and z up.
 
 A mode button, Land or Emergency Stop ends the script at once, and you fly. Ctrl-C makes the vehicle hover (Hold).
 The script refuses a vehicle that is not the PX4 simulator. It needs nothing beyond Python 3.
+
+In the Gazebo window the camera stops following the vehicle and stays behind the take-off spot, over a 1 m grid,
+with the path drawn as orange dots. --gz "" leaves the window as it is.
 """
 
 import argparse
 import math
+import re
+import shlex
 import signal
 import socket
 import struct
+import subprocess
 import sys
+import threading
 import time
 
 import fly_trajectory as ft
@@ -168,6 +175,75 @@ def flu(q, o):
     return c * dn + s * de, s * dn - c * de, o[2] - q[2]
 
 
+# ---- the Gazebo window (x east, y north, z up)
+
+def world(points, pose):
+    """Path points in the Gazebo world, for the model pose (x, y, z, yaw) at the take-off spot."""
+    c, s = math.cos(pose[3]), math.sin(pose[3])
+    return [(pose[0] + c * p[0] - s * p[1], pose[1] + s * p[0] + c * p[1], pose[2] + p[2]) for p in points]
+
+
+def model_pose(text):
+    """Position and yaw from the output of gz model -p."""
+    nums = [g.split() for g in re.findall(r"\[([-+.\deE ]+)\]", text.split("Pose", 1)[1])]
+    (x, y, z), (_, _, yaw) = [[float(v) for v in n] for n in nums if len(n) == 3][:2]
+    return x, y, z, yaw
+
+
+def show(gz, instance, points, size, height):
+    """Camera behind the take-off spot, a 1 m grid and the path as orange dots. Runs beside the flight."""
+    def run(*a):
+        r = subprocess.run(gz + list(a), capture_output=True, text=True, timeout=10)
+        if r.returncode:
+            raise RuntimeError((r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1])
+        if "timed out" in r.stdout + r.stderr:                    # gz still exits with 0
+            raise RuntimeError("no answer from Gazebo to gz " + " ".join(a[:3]))
+        return r.stdout
+
+    def call(service, kind, req, reply="Boolean"):
+        out = run("service", "-s", service, "--reqtype", "gz.msgs." + kind, "--reptype", "gz.msgs." + reply,
+                  "--timeout", "3000", "--req", req)
+        if reply == "Boolean" and "data: true" not in out:
+            raise RuntimeError(f"{service} refused")
+
+    def xyz(p):
+        return "{x: %.3f, y: %.3f, z: %.3f}" % tuple(p)
+
+    def paint(r, g, b):
+        c = "{r: %.2f, g: %.2f, b: %.2f, a: 1}" % (r, g, b)
+        return f"material: {{ambient: {c}, diffuse: {c}, emissive: {c}}}"
+
+    try:
+        names = re.findall(r"^\s*- (\S+)$", run("model", "--list"), re.M)
+        mine = [n for n in names if n.endswith(f"_{instance}")]
+        if len(mine) != 1:
+            raise RuntimeError(f"no vehicle ending in _{instance} among {', '.join(names) or 'no models'}")
+        x, y, z, yaw = pose = model_pose(run("model", "-m", mine[0], "-p"))
+        back, up = 1.3 * size, 1.2 * size                          # look at the flight height from behind
+        pitch, cy, sy = math.atan2(up - height, back), math.cos(yaw / 2), math.sin(yaw / 2)
+        cp, sp = math.cos(pitch / 2), math.sin(pitch / 2)
+        cam = (x - back * math.cos(yaw), y - back * math.sin(yaw), z + up)
+        call("/gui/follow", "StringMsg", 'data: ""')
+        call("/gui/move_to/pose", "GUICamera", f"pose: {{position: {xyz(cam)}, orientation: "
+             f"{{w: {cy * cp:.4f}, x: {-sy * sp:.4f}, y: {cy * sp:.4f}, z: {sy * cp:.4f}}}}}")
+        n, lines = math.ceil(size / 2) + 1, []
+        for m in range(-n, n + 1):
+            lines += [(m, -n, 0), (m, n, 0), (-n, m, 0), (n, m, 0)]
+        call("/marker", "Marker", f'ns: "grid", id: 1, type: LINE_LIST, {paint(.3, .3, .3)}, '
+             + ", ".join("point: " + xyz(p) for p in world(lines, (x, y, z + 0.03, yaw))), "Empty")
+        gap, dots = max(0.12, sum(math.dist(a[:3], b[:3]) for a, b in zip(points, points[1:])) / 300), []
+        for p in world(points, pose):                              # at most 300 dots, a gz argument has a limit
+            if not dots or math.dist(p, dots[-1]) >= gap:
+                dots.append(p)
+        call("/marker", "Marker", 'action: DELETE_ALL, ns: "path"', "Empty")
+        call("/marker_array", "Marker_V", " ".join(
+            f'marker: {{action: ADD_MODIFY, ns: "path", id: {k + 1}, type: SPHERE, pose: {{position: {xyz(p)}}}, '
+            f'scale: {{x: 0.07, y: 0.07, z: 0.07}}, {paint(.96, .45, .19)}}}' for k, p in enumerate(dots)))
+        ft.say("Gazebo: the camera stays behind the take-off spot, the path shows as orange dots")
+    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, IndexError) as e:
+        ft.say(f"Gazebo view not set, {e}. The flight does not need it")
+
+
 def fly(climb, path, args):
     px4, sent, o, phase, log = PX4(args.port), [0.0, None], None, "connect", None
 
@@ -244,6 +320,9 @@ def fly(climb, path, args):
             tick(None)
         if px4.armed:
             raise ft.Abort("the vehicle is armed. Land and disarm, the path starts on the ground")
+        if args.gz:
+            threading.Thread(target=show, daemon=True, args=(shlex.split(args.gz), px4.target - 1, climb + path,
+                                                             args.size, args.height)).start()
         ft.say(f"simulator found, vehicle {px4.target} in {name(px4.mode)}.\n"
                f"Arm now. 2 s later it climbs to {args.height:.1f} m, flies the {args.shape} and lands here.\n"
                "In the climb move the left stick slowly to the middle, in about 3 s. A fast stick move takes over.\n"
@@ -325,6 +404,8 @@ def main():
     p.add_argument("--climb", type=float, default=0.5, help="height gain of the helix, m (default 0.5)")
     p.add_argument("--port", type=int, default=14541, help="UDP port PX4 sends to, 14540 plus the -i of the simulator")
     p.add_argument("--log", metavar="FILE", help="write the planned and the flown path into a CSV file")
+    p.add_argument("--gz", metavar="CMD", default="docker exec px4_sim gz",
+                   help='runs gz in the simulator, for the Gazebo view (default "docker exec px4_sim gz"), "" for none')
     args = p.parse_args()
     if min(args.size, args.height, args.speed, args.laps, args.climb) <= 0:
         p.error("--size, --height, --speed, --laps and --climb must be positive")

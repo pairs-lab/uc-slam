@@ -307,6 +307,8 @@ docker run --rm -it --name px4_sim --network host --gpus all -e NVIDIA_DRIVER_CA
 
 A Gazebo window opens with the X500, and QGroundControl connects to it as vehicle 2. `Ctrl+C` stops it.
 
+The camera follows the vehicle, so in flight it seems to stand still. For a still camera add `-e PX4_GZ_NO_FOLLOW=1` before the image name and move the view with the mouse. The path script of section 23.5 sets a still camera by itself.
+
 **Connect the radio, once**
 
 1. Select the `SIM` model, plug the USB cable into the TX16S and choose **USB Joystick (HID)** on its screen.
@@ -1166,6 +1168,8 @@ python3 ~/ucslam/scripts/jetson/fly_px4_sim.py circle    # or infinity, line, sq
 | Ctrl-C | it hovers in Hold |
 
 The options of section 23.4 work here too, and `--log FILE` saves the planned and the flown path. Keep QGroundControl off the Joystick page, because without the sticks PX4 flies home and lands. The script talks only to the simulator and refuses the real vehicle.
+
+**Gazebo window.** The script stops the moving camera and sets it behind the take-off spot. It draws a 1 m grid and the path as orange dots, so you see the vehicle fly along them. It reaches Gazebo with `docker exec px4_sim gz`. For another container name give `--gz "docker exec NAME gz"`, and `--gz ""` leaves the window as it is. If the view fails, the script says why in one line and flies anyway. For the moving camera again, right-click the vehicle and choose **Follow Options, Follow**.
 
 **Check.** It ends with "landed and disarmed" and "back in Position". In the tests all six paths stayed within 0.13 m of the path and landed within 0.1 m of the take-off spot.
 
