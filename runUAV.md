@@ -1296,18 +1296,18 @@ After 0.5 s of good poses it sends again. In flight take over at any `hold:` (SB
 4. Land (section 23.3, step 6). When it is disarmed, press Ctrl-C once in window 4 and wait until it ends.
 5. Put the vehicle on the mark. Restart core and autostart before the next path.
 
-| Path | Options | Length, time |
-|---|---|---|
-| `line` | `--size 1.4` | 2.8 m, 11 s |
-| `circle` | `--size 1.4` | 5.8 m, 18 s |
-| `square` | `--size 1.4` | 6.7 m, 23 s |
-| `infinity` | `--size 2.8` | 8.5 m, 24 s |
-| `helix` | `--size 1.4` | 10.3 m, 34 s |
-| `lawnmower` | `--size 1.4` | 9.2 m, 32 s |
-| `circle`, bag `circle_center` | `--size 1.4 --heading center` | 5.8 m, 22 s |
-| `circle`, bag `circle_path` | `--size 1.4 --heading path` | 5.8 m, 31 s |
+| Path | Options | Shape and size | Length, time |
+|---|---|---|---|
+| `line` | `--size 1.4` | 0.7 m forward, 0.7 m behind the start, home | 2.8 m, 11 s |
+| `circle` | `--size 1.4` | 1.4 m across | 5.8 m, 18 s |
+| `square` | `--size 1.4` | 1.4 x 1.4 m, rounded corners | 6.7 m, 23 s |
+| `infinity` | `--size 2.8` | lying 8, 2.8 m wide (y) and 1.4 m deep (x) | 8.5 m, 24 s |
+| `helix` | `--size 1.4` | circle 1.4 m across, one turn 0.5 m up and one down | 10.3 m, 34 s |
+| `lawnmower` | `--size 1.4` | 4 lanes of 1.4 m along x, 0.47 m apart | 9.2 m, 32 s |
+| `circle`, bag `circle_center` | `--size 1.4 --heading center` | as `circle`, nose to the middle | 5.8 m, 22 s |
+| `circle`, bag `circle_path` | `--size 1.4 --heading path` | as `circle`, nose along the path | 5.8 m, 31 s |
 
-All of them stay within x ±0.7 m and y ±1.4 m, at 1.0 to 1.5 m height. Add `--dry-run` to see a path without flying.
+The take-off spot is the middle of each shape. All fly 1.0 m above it, the helix 1.0 to 1.5 m. They stay within x ±0.7 m and y ±0.7 m, the infinity within y ±1.4 m. Add `--dry-run` to see a path without flying.
 
 **Also record** these on the same day, with Motive on and the props off.
 
