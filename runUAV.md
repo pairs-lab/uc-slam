@@ -515,7 +515,7 @@ echo 'export ROS_DOMAIN_ID=42' >> ~/.bashrc
 
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false imu_chip:=bmi055
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false imu_chip:=bmi085
 ```
 
 In a second window
@@ -526,14 +526,16 @@ ros2 topic hz /camera/camera/infra1/image_rect_raw
 ros2 topic hz /camera/camera/imu
 ```
 
-**Check.** About 30 Hz and about 200 Hz. If the IMU is silent, try the other chip.
+**Check.** About 30 Hz and about 200 Hz, and the launch prints `Open profile: stream_type: Accel(0)... FPS: 200` with no `Given value ... is invalid`. That message means the other chip. The IMU topic still shows 200 Hz then, but the accelerometer runs at 100 Hz.
 
-| IMU chip | Units | Accelerometer rates | Launch argument |
+| IMU chip | Units | Accelerometer rates (`rs-enumerate-devices \| grep Accel`) | Launch argument |
 |---|---|---|---|
 | BMI055 | SKU K83122-100 | 62.5 or 250 Hz | `imu_chip:=bmi055` |
-| BMI085 | SKU K83122-110/111, D455f | 100 or 200 Hz | `imu_chip:=bmi085` |
+| BMI085 | SKU K83122-110/111, D455f | 100 or 200 Hz, also 400 Hz on newer firmware | `imu_chip:=bmi085` |
 
-Still silent means the JetPack 6 kernel lacks the HID drivers. Build librealsense with the RSUSB backend.
+The D455 of this vehicle has a BMI085 (checked 2026-12-28), so all commands of this guide use `imu_chip:=bmi085`.
+
+An IMU that stays silent with both chips means the JetPack 6 kernel lacks the HID drivers. Build librealsense with the RSUSB backend.
 
 ```bash
 sudo apt remove ros-humble-realsense2-camera ros-humble-librealsense2    # stop if apt lists an OpenCV package
@@ -554,7 +556,7 @@ cd ~/ucslam && scripts/jetson/setup_jetson.sh --steps ws --no-realsense-apt
 
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi055
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi085
 ```
 
 Hold the camera level and still for 10 s, then Ctrl-C.
@@ -593,7 +595,7 @@ Props off, no MAVROS yet.
 
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi055 imu_time_offset:=0.0
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi085 imu_time_offset:=0.0
 ```
 
 In a second window
@@ -825,7 +827,7 @@ Use three tmux windows on the Jetson. Window 1 runs MAVROS (section 16.1). Windo
 
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi055 imu_time_offset:=0.0 \
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi085 imu_time_offset:=0.0 \
   px4:=true px4_output:=odometry px4_params_file:=$HOME/ucslam_ws/px4_bridge_uav1.yaml \
   base_x:=0.0 base_y:=0.03 base_z:=-0.05 record:=true record_images:=false
 ```
@@ -1247,7 +1249,7 @@ python3 scripts/jetson/mocap_bridge.py --test
 | 1 hw_api | as in section 23.1 |
 | 2 VRPN client | `ros2 launch vrpn_mocap client.launch.yaml server:=<motive-ip> port:=3883` |
 | 3 OptiTrack bridge | `python3 ~/ucslam/scripts/jetson/mocap_bridge.py` |
-| 4 recorder, one run per flight | `ros2 launch ucslam_ros ucslam_d455.launch.py mode:=dataset imu_chip:=bmi055 bag_name:=line` |
+| 4 recorder, one run per flight | `ros2 launch ucslam_ros ucslam_d455.launch.py mode:=dataset imu_chip:=bmi085 bag_name:=line` |
 | 5 to 7 core, autostart, status | as in section 23.1. Start the core when the bridge says `sending` and the vehicle stands on the take-off spot |
 
 `ros2 topic list | grep vrpn` shows the topic of the rigid body. If it is not `/vrpn_mocap/x500/pose`, give the right one to the bridge (`--topic`) and to the recorder (`mocap_topic:=`). Read the bridge with `ros2 topic echo --once /mocap_bridge/status | grep -E 'key|value'`.
