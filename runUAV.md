@@ -552,6 +552,24 @@ cd ~/ucslam && scripts/jetson/setup_jetson.sh --steps ws --no-realsense-apt
 
 **Check.** `ros2 pkg prefix realsense2_camera` prints a path under `~/rs_ws/install`. The camera firmware is 5.17.3.10 or newer (`rs-enumerate-devices`).
 
+Then turn off the uvcdynctrl helper of udev. The RSUSB driver reconnects the camera at every start, and uvcdynctrl hangs on it and writes `/var/log/uvcdynctrl-udev.log` until the disk is full (124 GB on 2026-12-28). guvcview keeps working.
+
+```bash
+sudo pkill -x uvcdynctrl; sudo truncate -s 0 /var/log/uvcdynctrl-udev.log
+sudo ln -s /dev/null /etc/udev/rules.d/80-uvcdynctrl.rules && sudo udevadm control --reload
+```
+
+**Firmware update**, if `rs-enumerate-devices -s` shows an older one. Download `d400_series_production_fw_5.17.3.10.zip` (download ID 42256) from the [D400 firmware releases page](https://dev.realsenseai.com/docs/firmware-releases-d400) into `~/rs_fw` and unzip it. Nothing else may use the camera.
+
+```bash
+cd ~/rs_fw && rs-fw-update -l                                    # serial number and firmware
+rs-fw-update -s <serial> -b backup_<serial>.bin                  # copy of the camera flash, about 2 MB
+rs-fw-update -s <serial> -f Signed_Image_UVC_5_17_3_10.bin       # about 1 minute, do not unplug
+rs-fw-update -l
+```
+
+The tool may end with a segmentation fault after `successfully updated`. The last `rs-fw-update -l` shows 5.17.3.10. The calibration stays, the settings file of 12.2 came out the same before and after.
+
 ### 12.2 Stereo settings file
 
 ```bash
@@ -591,7 +609,7 @@ It prints `imu_time_offset:=<value>`. Pass it to every launch (0.0 without Kalib
 
 ## 13 Bench test, stereo pass test
 
-Props off, no MAVROS yet.
+Props off, no MAVROS yet. After every boot run `sudo jetson_clocks` first (section 10). Without it the CPU drops to 729 MHz and `track_ms_p90` was 34 ms.
 
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
