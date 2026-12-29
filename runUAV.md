@@ -602,24 +602,27 @@ The same camera on the laptop gives the same file. If you made it there (`runLap
 
 | Step | Where | Result |
 |---|---|---|
-| 1 Kalibr in Docker | desktop | image `kalibr` |
-| 2 Print the AprilGrid | desktop, printer | board and `aprilgrid.yaml` |
+| 1 Kalibr in Docker | x86 PC | image `kalibr` |
+| 2 Print the AprilGrid | x86 PC, printer | board and `aprilgrid.yaml` |
 | 3 Record 90 s in front of the board | Jetson | ROS 2 bag |
-| 4 Copy and convert to ROS 1 | desktop | `d455_kalibr.bag` |
-| 5 Stereo pair | desktop, Kalibr | `d455_kalibr-camchain.yaml` |
-| 6 Camera and IMU | desktop, Kalibr | `d455_kalibr-camchain-imucam.yaml` |
+| 4 Copy and convert to ROS 1 | x86 PC | `d455_kalibr.bag` |
+| 5 Stereo pair | x86 PC, Kalibr | `d455_kalibr-camchain.yaml` |
+| 6 Camera and IMU | x86 PC, Kalibr | `d455_kalibr-camchain-imucam.yaml` |
 | 7 Settings file | Jetson | `d455_stereo_inertial.yaml` and `imu_time_offset` |
 
-**1. Kalibr in Docker, on the desktop.** Kalibr is ROS 1. Its image builds only on x86 (the base image `osrf/ros:noetic-desktop-full` has no arm64), so not on the Jetson. It needs several GB of disk.
+**1. Kalibr in Docker, on an x86 PC (laptop or desktop).** Kalibr is ROS 1. Its image builds only on x86 (the base image `osrf/ros:noetic-desktop-full` has no arm64), so not on the Jetson. The build takes about 10 min and the image is 8.1 GB, so keep about 12 GB free. The lab laptop has it since 2026-12-30.
 
 ```bash
 git clone https://github.com/ethz-asl/kalibr.git ~/kalibr && cd ~/kalibr
-docker build -t kalibr -f Dockerfile_ros1_20_04 .          # once, takes a while
+docker build -t kalibr -f Dockerfile_ros1_20_04 .          # once, about 10 min
+# less than 2 GB RAM per core: sed 's/-j$(nproc)/-j8/' Dockerfile_ros1_20_04 | docker build -t kalibr -f - .
 mkdir -p ~/kalibr_data && xhost +local:root
 docker run -it --rm -e DISPLAY -e QT_X11_NO_MITSHM=1 -v /tmp/.X11-unix:/tmp/.X11-unix:rw \
   -v ~/kalibr_data:/data kalibr
 source devel/setup.bash                                     # inside the container, it starts in /catkin_ws
 ```
+
+The image ignores a command written after `kalibr`. For one command without a shell use `docker run --rm --entrypoint bash -v ~/kalibr_data:/data kalibr -c 'source /catkin_ws/devel/setup.bash && cd /data && rosrun kalibr ...'`.
 
 **2. AprilGrid.** Take one of these.
 
@@ -660,7 +663,7 @@ Check on a screen first (`rqt_image_view`, topic `/camera/camera/infra1/image_re
 
 Move smoothly, keep the whole board in both IR images, no knocks at the start and end. Then Ctrl-C. The launch printed the bag path, `~/ucslam_bags/d455_stereo_<time>`, about 2 GB.
 
-**4. Copy and convert, on the desktop.** `hostname -I` on the Jetson shows its address.
+**4. Copy and convert, on the x86 PC.** `hostname -I` on the Jetson shows its address.
 
 ```bash
 rsync -a --progress jetson@<jetson address>:ucslam_bags/d455_stereo_<time> ~/kalibr_data/
@@ -705,7 +708,7 @@ rosrun kalibr kalibr_calibrate_imu_camera --bag d455_kalibr.bag --target aprilgr
 **7. Settings file, on the Jetson.** `$BAG` is the still bag of 12.2.
 
 ```bash
-mkdir -p ~/kalibr && scp <user>@<desktop>:kalibr_data/d455_kalibr-camchain-imucam.yaml ~/kalibr/
+mkdir -p ~/kalibr && scp <user>@<pc>:kalibr_data/d455_kalibr-camchain-imucam.yaml ~/kalibr/
 cd ~/ucslam
 python3 scripts/jetson/make_d455_settings.py --bag $BAG --which stereo --imu-rate 200 \
   --kalibr ~/kalibr/d455_kalibr-camchain-imucam.yaml --kalibr-cam cam0 --imu-noise-scale 3
