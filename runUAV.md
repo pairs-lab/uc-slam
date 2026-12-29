@@ -598,14 +598,117 @@ The same camera on the laptop gives the same file. If you made it there (`runLap
 
 ### 12.3 Kalibr and IMU noise, before flight
 
-`/tf_static` holds factory design values, not a calibration of your unit. Wrong extrinsics break the IMU initialization. Run a Kalibr camera-IMU calibration of the IR pair, then
+`/tf_static` holds factory design values, not a calibration of your unit. Wrong extrinsics break the IMU initialization. [Kalibr](https://github.com/ethz-asl/kalibr) measures the pose of the IR cameras in the IMU frame and the time offset between them.
+
+| Step | Where | Result |
+|---|---|---|
+| 1 Kalibr in Docker | desktop | image `kalibr` |
+| 2 Print the AprilGrid | desktop, printer | board and `aprilgrid.yaml` |
+| 3 Record 90 s in front of the board | Jetson | ROS 2 bag |
+| 4 Copy and convert to ROS 1 | desktop | `d455_kalibr.bag` |
+| 5 Stereo pair | desktop, Kalibr | `d455_kalibr-camchain.yaml` |
+| 6 Camera and IMU | desktop, Kalibr | `d455_kalibr-camchain-imucam.yaml` |
+| 7 Settings file | Jetson | `d455_stereo_inertial.yaml` and `imu_time_offset` |
+
+**1. Kalibr in Docker, on the desktop.** Kalibr is ROS 1. Its image builds only on x86 (the base image `osrf/ros:noetic-desktop-full` has no arm64), so not on the Jetson. It needs several GB of disk.
 
 ```bash
-python3 scripts/jetson/make_d455_settings.py --bag $BAG --which stereo \
-  --kalibr ~/kalibr/camchain-imucam-ir.yaml --kalibr-cam cam0 --imu-noise-scale 3
+git clone https://github.com/ethz-asl/kalibr.git ~/kalibr && cd ~/kalibr
+docker build -t kalibr -f Dockerfile_ros1_20_04 .          # once, takes a while
+mkdir -p ~/kalibr_data && xhost +local:root
+docker run -it --rm -e DISPLAY -e QT_X11_NO_MITSHM=1 -v /tmp/.X11-unix:/tmp/.X11-unix:rw \
+  -v ~/kalibr_data:/data kalibr
+source devel/setup.bash                                     # inside the container, it starts in /catkin_ws
 ```
 
-It prints `imu_time_offset:=<value>`. Pass it to every launch (0.0 without Kalibr). Propeller vibration raises the IMU noise. Use `--imu-noise-scale` 2 to 5 for flight and check it with the IMU recorded in ladder step 2 (section 20).
+**2. AprilGrid.** Take one of these.
+
+| Board | How | Target file |
+|---|---|---|
+| A0, 6 x 6 tags, 0.8 x 0.8 m (best) | PDF "Aprilgrid 6x6 0.8x0.8 m (A0 page)" on the [Kalibr downloads page](https://github.com/ethz-asl/kalibr/wiki/downloads) | the yaml next to it on that page |
+| A3, 6 x 6 tags of 3.5 cm | in the container `rosrun kalibr kalibr_create_target_pdf --type apriltag --nx 6 --ny 6 --tsize 0.035 --tspace 0.3 /data/aprilgrid_a3` writes `aprilgrid_a3.pdf` | below |
+
+Print at 100 % (actual size) on a laser printer. Inkjet black can be almost invisible to the infrared cameras. Glue it flat on a stiff board. Measure one tag edge with a ruler and write it as `tagSize`.
+
+```yaml
+# ~/kalibr_data/aprilgrid.yaml
+target_type: 'aprilgrid'
+tagCols: 6
+tagRows: 6
+tagSize: 0.035      # edge of one black tag as measured, m
+tagSpacing: 0.3     # gap between two tags divided by tagSize
+```
+
+**3. Record, on the Jetson.** Props off. Board on a wall in good light, no other AprilTags in view.
+
+```bash
+source ~/ucslam_ws/ucslam_env.sh
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi085
+```
+
+Check on a screen first (`rqt_image_view`, topic `/camera/camera/infra1/image_rect_raw`) that the tags are sharp. Hold the camera, or the vehicle, 0.4 to 1 m from the board.
+
+| Time | Motion |
+|---|---|
+| 0 to 3 s | still |
+| 3 to 30 s | turn, roll, pitch and yaw, each about 30 degrees both ways, two or three times |
+| 30 to 60 s | move up and down, left and right, forward and back, 20 to 30 cm |
+| 60 to 90 s | all mixed, then still for 3 s |
+
+Move smoothly, keep the whole board in both IR images, no knocks at the start and end. Then Ctrl-C. The launch printed the bag path, `~/ucslam_bags/d455_stereo_<time>`, about 2 GB.
+
+**4. Copy and convert, on the desktop.** `hostname -I` on the Jetson shows its address.
+
+```bash
+rsync -a --progress jetson@<jetson address>:ucslam_bags/d455_stereo_<time> ~/kalibr_data/
+python3 -m venv ~/rosbags-venv && ~/rosbags-venv/bin/pip install rosbags
+cd ~/kalibr_data && ~/rosbags-venv/bin/rosbags-convert --src d455_stereo_<time> --dst d455_kalibr.bag \
+  --include-topic /camera/camera/infra1/image_rect_raw /camera/camera/infra2/image_rect_raw /camera/camera/imu
+```
+
+Checked with rosbags 0.11.11 on a ROS 2 Humble MCAP bag with these three topics. The ROS 1 bag holds `sensor_msgs/Image` and `sensor_msgs/Imu` with the stamps unchanged.
+
+**5. Stereo pair, in the container.** Kalibr writes its files next to the bag.
+
+```bash
+cd /data
+rosrun kalibr kalibr_calibrate_cameras --bag d455_kalibr.bag --target aprilgrid.yaml \
+  --models pinhole-radtan pinhole-radtan \
+  --topics /camera/camera/infra1/image_rect_raw /camera/camera/infra2/image_rect_raw \
+  --bag-freq 4.0 --dont-show-report
+```
+
+**Check** in `d455_kalibr-results-cam.txt` and `d455_kalibr-report-cam.pdf`. The reprojection error is below about 0.5 px. In `d455_kalibr-camchain.yaml` the x of `T_cn_cnm1` of cam1 is about -0.095 m (the baseline).
+
+**6. Camera and IMU, in the container.** The noise values are the IMU noise of the settings file of 12.2.
+
+```yaml
+# ~/kalibr_data/imu.yaml
+rostopic: /camera/camera/imu
+update_rate: 200.0
+accelerometer_noise_density: 0.01     # m/s^2/sqrt(Hz)
+accelerometer_random_walk: 0.0001     # m/s^3/sqrt(Hz)
+gyroscope_noise_density: 0.001        # rad/s/sqrt(Hz)
+gyroscope_random_walk: 0.000001       # rad/s^2/sqrt(Hz)
+```
+
+```bash
+rosrun kalibr kalibr_calibrate_imu_camera --bag d455_kalibr.bag --target aprilgrid.yaml \
+  --cam d455_kalibr-camchain.yaml --imu imu.yaml --bag-freq 20.0 --dont-show-report
+```
+
+**Check** in `d455_kalibr-results-imucam.txt` and `d455_kalibr-report-imucam.pdf`. The reprojection error is below about 1 px. `timeshift_cam_imu` is a few ms (Kalibr defines t_imu = t_cam + shift). `T_cam_imu` of cam0 is close to the factory value, rotation near identity and translation about (0.030, -0.007, -0.016) m.
+
+**7. Settings file, on the Jetson.** `$BAG` is the still bag of 12.2.
+
+```bash
+mkdir -p ~/kalibr && scp <user>@<desktop>:kalibr_data/d455_kalibr-camchain-imucam.yaml ~/kalibr/
+cd ~/ucslam
+python3 scripts/jetson/make_d455_settings.py --bag $BAG --which stereo --imu-rate 200 \
+  --kalibr ~/kalibr/d455_kalibr-camchain-imucam.yaml --kalibr-cam cam0 --imu-noise-scale 3
+```
+
+It checks the Kalibr file against the stream (topic and 848 x 480) and warns when it differs from the factory values by more than 2 cm or 2 degrees. It prints `imu_time_offset:=<value>`. Pass it to every launch (0.0 without Kalibr). Propeller vibration raises the IMU noise. Use `--imu-noise-scale` 2 to 5 for flight and check it with the IMU recorded in ladder step 2 (section 20). Better noise values need an Allan deviation of the still IMU over 15 to 24 h ([Kalibr IMU noise model](https://github.com/ethz-asl/kalibr/wiki/IMU-Noise-Model)).
 
 ## 13 Bench test, stereo pass test
 
