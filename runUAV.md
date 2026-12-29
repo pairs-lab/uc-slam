@@ -623,19 +623,21 @@ source devel/setup.bash                                     # inside the contain
 
 **2. AprilGrid.** Take one of these.
 
-| Board | How | Target file |
-|---|---|---|
-| A0, 6 x 6 tags, 0.8 x 0.8 m (best) | PDF "Aprilgrid 6x6 0.8x0.8 m (A0 page)" on the [Kalibr downloads page](https://github.com/ethz-asl/kalibr/wiki/downloads) | the yaml next to it on that page |
-| A3, 6 x 6 tags of 3.5 cm | in the container `rosrun kalibr kalibr_create_target_pdf --type apriltag --nx 6 --ny 6 --tsize 0.035 --tspace 0.3 /data/aprilgrid_a3` writes `aprilgrid_a3.pdf` | below |
+| Board | How to get the PDF | Hold at | tagCols, tagRows, tagSize |
+|---|---|---|---|
+| A0, 6 x 6 tags of 8.8 cm (best) | official Kalibr [target.pdf](https://raw.githubusercontent.com/wiki/ethz-asl/kalibr/target.pdf), 73 x 73 cm, print on A0 | 0.6 to 1.5 m | 6, 6, 0.088 |
+| A3, 5 x 7 tags of 4 cm | in the container `rosrun kalibr kalibr_create_target_pdf --type apriltag --nx 5 --ny 7 --tsize 0.04 --tspace 0.3 /data/aprilgrid_a3` writes `aprilgrid_a3.pdf` | 0.4 to 0.7 m | 5, 7, 0.04 |
+
+The Google Drive links on the Kalibr downloads page are dead (404 on 2026-12-29). The `target.pdf` above is the same A0 board, kept in the Kalibr wiki. A 6 x 6 board of 3.5 cm tags is 29 cm wide and does not fit A3 with printer margins.
 
 Print at 100 % (actual size) on a laser printer. Inkjet black can be almost invisible to the infrared cameras. Glue it flat on a stiff board. Measure one tag edge with a ruler and write it as `tagSize`.
 
 ```yaml
-# ~/kalibr_data/aprilgrid.yaml
+# ~/kalibr_data/aprilgrid.yaml, A0 board (A3 board: tagCols 5, tagRows 7, tagSize 0.04)
 target_type: 'aprilgrid'
 tagCols: 6
 tagRows: 6
-tagSize: 0.035      # edge of one black tag as measured, m
+tagSize: 0.088      # edge of one black tag as measured, m
 tagSpacing: 0.3     # gap between two tags divided by tagSize
 ```
 
@@ -646,7 +648,7 @@ source ~/ucslam_ws/ucslam_env.sh
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi085
 ```
 
-Check on a screen first (`rqt_image_view`, topic `/camera/camera/infra1/image_rect_raw`) that the tags are sharp. Hold the camera, or the vehicle, 0.4 to 1 m from the board.
+Check on a screen first (`rqt_image_view`, topic `/camera/camera/infra1/image_rect_raw`) that the tags are sharp. Hold the camera, or the vehicle, at the distance of the board table above. The board should fill about half of the image.
 
 | Time | Motion |
 |---|---|
