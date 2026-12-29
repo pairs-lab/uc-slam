@@ -202,7 +202,7 @@ Plug the D455 into a USB 3 port without a hub, then start the container. In the 
 
 ```bash
 rs-enumerate-devices -s
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false imu_chip:=bmi055
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false imu_chip:=bmi085
 ```
 
 In a second shell
@@ -217,17 +217,17 @@ ros2 topic hz /camera/camera/imu
 | BMI055 | SKU K83122-100 | `imu_chip:=bmi055` |
 | BMI085 | SKU K83122-110/111, D455f | `imu_chip:=bmi085` |
 
-The image has no `pyrealsense2`, so always give the chip.
+The image has no `pyrealsense2`, so always give the chip. The lab D455 (serial 311322303539) has a BMI085, checked on the Jetson 2026-12-28.
 
-**Check.** The D455 on USB 3.2, firmware 5.17.3.10 or newer. About 30 Hz and 200 Hz. A silent IMU means the other chip.
+**Check.** The D455 on USB 3.2, firmware 5.17.3.10 or newer. About 30 Hz and 200 Hz. The launch log shows `Open profile` with `Accel` and `FPS: 200`, and no `Given value ... is invalid`. With the wrong chip the IMU does not stop, the accelerometer falls back to 100 Hz with that message.
 
 ## 8 Settings files
 
 Record two bags, each stopped with Ctrl-C, then write the two files.
 
 ```bash
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi055   # 10 s level and still
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=calib record:=true imu_chip:=bmi055                # 30 s moving slowly
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi085   # 10 s level and still
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=calib record:=true imu_chip:=bmi085                # 30 s moving slowly
 cd /ws/ucslam
 python3 scripts/jetson/make_d455_settings.py --bag $(ls -d /root/ucslam_bags/d455_stereo_* | tail -1) \
   --which stereo --imu-rate 200
@@ -249,7 +249,7 @@ grep -E '^(Camera.type|Camera.width|Camera.height|Camera.fps|IMU.Frequency|UCSLA
 ## 9 Stereo loop test
 
 ```bash
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi055 rviz:=true
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi085 rviz:=true
 ```
 
 In a second shell
@@ -288,7 +288,7 @@ The depth constants of a new camera are fitted from reference depth, for one bac
 Record one 30 s `calib` bag per room (about 1.8 GB each), moving slowly, 0.3 to 5 m of depth. Three rooms or more, the first two fit and the rest are held out.
 
 ```bash
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=calib record:=true imu_chip:=bmi055
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=calib record:=true imu_chip:=bmi085
 ```
 
 ```bash
@@ -307,7 +307,7 @@ grep -E '^UCSLAM.(PriorNet|LogBias|SigmaNetC0|SigmaNetC1|NeffOverN|DepthBackend)
 ## 11 Mono test
 
 ```bash
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=mono imu_chip:=bmi055
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=mono imu_chip:=bmi085
 ```
 
 Mono settles after 76 s of map time, so keep moving. Then run the loop test of section 9.

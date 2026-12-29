@@ -604,7 +604,7 @@ The same camera on the laptop gives the same file. If you made it there (`runLap
 |---|---|---|
 | 1 Kalibr in Docker | x86 PC | image `kalibr` |
 | 2 Print the AprilGrid | x86 PC, printer | board and `aprilgrid.yaml` |
-| 3 Record 90 s in front of the board | Jetson | ROS 2 bag |
+| 3 Record 90 s in front of the board | Jetson or laptop | ROS 2 bag |
 | 4 Copy and convert to ROS 1 | x86 PC | `d455_kalibr.bag` |
 | 5 Stereo pair | x86 PC, Kalibr | `d455_kalibr-camchain.yaml` |
 | 6 Camera and IMU | x86 PC, Kalibr | `d455_kalibr-camchain-imucam.yaml` |
@@ -645,10 +645,14 @@ tagSize: 0.088      # edge of one black tag as measured, m
 tagSpacing: 0.3     # gap between two tags divided by tagSize
 ```
 
-**3. Record, on the Jetson.** Props off. Board on a wall in good light, no other AprilTags in view.
+**3. Record, on the Jetson or the laptop.** Props off. Board on a wall in good light, no other AprilTags in view. Use the D455 that flies (serial 311322303539 in `rs-enumerate-devices -s`). The calibration of another unit does not apply.
 
 ```bash
+# Jetson
 source ~/ucslam_ws/ucslam_env.sh
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi085
+# or laptop, D455 moved to a USB 3 port of the laptop, container of runLaptop.md section 4
+ucslam_up
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi085
 ```
 
@@ -663,12 +667,12 @@ Check on a screen first (`rqt_image_view`, topic `/camera/camera/infra1/image_re
 
 Move smoothly, keep the whole board in both IR images, no knocks at the start and end. Then Ctrl-C. The launch printed the bag path, `~/ucslam_bags/d455_stereo_<time>`, about 2 GB.
 
-**4. Copy and convert, on the x86 PC.** `hostname -I` on the Jetson shows its address.
+**4. Copy and convert, on the x86 PC.** A laptop recording is already in `~/ucslam_bags`. Run `ucslam_own` while the container runs, so the bag belongs to your user. A Jetson recording is copied first (`hostname -I` on the Jetson shows its address).
 
 ```bash
-rsync -a --progress jetson@<jetson address>:ucslam_bags/d455_stereo_<time> ~/kalibr_data/
+rsync -a --progress jetson@<jetson address>:ucslam_bags/d455_stereo_<time> ~/ucslam_bags/   # Jetson recording only
 python3 -m venv ~/rosbags-venv && ~/rosbags-venv/bin/pip install rosbags
-cd ~/kalibr_data && ~/rosbags-venv/bin/rosbags-convert --src d455_stereo_<time> --dst d455_kalibr.bag \
+~/rosbags-venv/bin/rosbags-convert --src ~/ucslam_bags/d455_stereo_<time> --dst ~/kalibr_data/d455_kalibr.bag \
   --include-topic /camera/camera/infra1/image_rect_raw /camera/camera/infra2/image_rect_raw /camera/camera/imu
 ```
 
@@ -705,7 +709,9 @@ rosrun kalibr kalibr_calibrate_imu_camera --bag d455_kalibr.bag --target aprilgr
 
 **Check** in `d455_kalibr-results-imucam.txt` and `d455_kalibr-report-imucam.pdf`. The reprojection error is below about 1 px. `timeshift_cam_imu` is a few ms (Kalibr defines t_imu = t_cam + shift). `T_cam_imu` of cam0 is close to the factory value, rotation near identity and translation about (0.030, -0.007, -0.016) m.
 
-**7. Settings file, on the Jetson.** `$BAG` is the still bag of 12.2.
+**Laptop recording.** The intrinsics and the camera to IMU pose hold on the Jetson too, they belong to the camera. The time offset may not, the laptop image runs librealsense 2.59.2 and the Jetson 2.58.4. Check it once. Record 60 s on the Jetson as in step 3, convert it, and run only step 6 with the laptop's `d455_kalibr-camchain.yaml`. Keep the Jetson `timeshift_cam_imu` when the two differ by more than 1 ms.
+
+**7. Settings file, on the Jetson.** `$BAG` is the still bag of 12.2. From the laptop, `ssh uav mkdir -p kalibr && scp ~/kalibr_data/d455_kalibr-camchain-imucam.yaml uav:kalibr/` sends the file instead of the scp below.
 
 ```bash
 mkdir -p ~/kalibr && scp <user>@<pc>:kalibr_data/d455_kalibr-camchain-imucam.yaml ~/kalibr/
