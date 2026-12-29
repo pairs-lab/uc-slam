@@ -627,13 +627,14 @@ source devel/setup.bash                                     # inside the contain
 |---|---|---|---|
 | A0, 6 x 6 tags of 8.8 cm (best) | official Kalibr [target.pdf](https://raw.githubusercontent.com/wiki/ethz-asl/kalibr/target.pdf), 73 x 73 cm, print on A0 | 0.6 to 1.5 m | 6, 6, 0.088 |
 | A3, 5 x 7 tags of 4 cm | in the container `rosrun kalibr kalibr_create_target_pdf --type apriltag --nx 5 --ny 7 --tsize 0.04 --tspace 0.3 /data/aprilgrid_a3` writes `aprilgrid_a3.pdf` | 0.4 to 0.7 m | 5, 7, 0.04 |
+| A4, 4 x 6 tags of 3.3 cm (works, weakest) | same command with `--nx 4 --ny 6 --tsize 0.033` and `/data/aprilgrid_a4` | 0.3 to 0.5 m | 4, 6, 0.033 |
 
-The Google Drive links on the Kalibr downloads page are dead (404 on 2026-12-29). The `target.pdf` above is the same A0 board, kept in the Kalibr wiki. A 6 x 6 board of 3.5 cm tags is 29 cm wide and does not fit A3 with printer margins.
+The Google Drive links on the Kalibr downloads page are dead (404 on 2026-12-29). The `target.pdf` above is the same A0 board, kept in the Kalibr wiki. A 6 x 6 board of 3.5 cm tags is 29 cm wide and does not fit A3 with printer margins. Never print one size on another paper, the printer scales it. A small board leaves the view quickly when you tilt the camera, so the A4 board needs slower motion and gives a weaker camera and IMU result.
 
 Print at 100 % (actual size) on a laser printer. Inkjet black can be almost invisible to the infrared cameras. Glue it flat on a stiff board. Measure one tag edge with a ruler and write it as `tagSize`.
 
 ```yaml
-# ~/kalibr_data/aprilgrid.yaml, A0 board (A3 board: tagCols 5, tagRows 7, tagSize 0.04)
+# ~/kalibr_data/aprilgrid.yaml, A0 board (A3: 5, 7, 0.04. A4: 4, 6, 0.033)
 target_type: 'aprilgrid'
 tagCols: 6
 tagRows: 6
