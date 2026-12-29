@@ -656,7 +656,7 @@ ucslam_up
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi085
 ```
 
-Check on a screen first (`rqt_image_view`, topic `/camera/camera/infra1/image_rect_raw`) that the tags are sharp. Hold the camera, or the vehicle, at the distance of the board table above. The board should fill about half of the image.
+Check on a screen first (`rqt_image_view`, topic `/camera/camera/infra1/image_rect_raw`) that the tags are sharp. The laptop image has no `rqt_image_view`, run `rviz2` in `ucslam_sh` and add that topic with Add, By topic, Image. Hold the camera, or the vehicle, at the distance of the board table above. The board should fill about half of the image.
 
 | Time | Motion |
 |---|---|
