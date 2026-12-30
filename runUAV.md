@@ -709,7 +709,9 @@ rosrun kalibr kalibr_calibrate_imu_camera --bag d455_kalibr.bag --target aprilgr
 
 **Check** in `d455_kalibr-results-imucam.txt` and `d455_kalibr-report-imucam.pdf`. The reprojection error is below about 1 px. `timeshift_cam_imu` is a few ms (Kalibr defines t_imu = t_cam + shift). `T_cam_imu` of cam0 is close to the factory value, rotation near identity and translation about (0.030, -0.007, -0.016) m.
 
-**Laptop recording.** The intrinsics and the camera to IMU pose hold on the Jetson too, they belong to the camera. The time offset may not, the laptop image runs librealsense 2.59.2 and the Jetson 2.58.4. Check it once. Record 60 s on the Jetson as in step 3, convert it, and run only step 6 with the laptop's `d455_kalibr-camchain.yaml`. Keep the Jetson `timeshift_cam_imu` when the two differ by more than 1 ms.
+**Laptop recording.** The intrinsics, the camera to IMU pose and the time offset hold on the Jetson too. The driver stamps images and IMU samples with the camera clock mapped to the host clock (`global_time` in the frame metadata, checked on the Jetson 2026-12-31).
+
+**Time offset and exposure.** The D455 stamps an infrared image at the end of its exposure, not in the middle (checked 2026-12-31, arrival minus stamp stays 7.6 to 8.0 ms for exposures of 5, 15 and 30 ms). So `timeshift_cam_imu` holds for the exposure of the Kalibr recording. A longer exposure raises `imu_time_offset` by half the difference. Auto exposure reached 32 ms at 30 fps in a dim room. Against a short exposure that moves the offset by up to 16 ms, and it blurs the images in flight. Record the Kalibr bag in the light of the flights.
 
 **7. Settings file, on the Jetson.** `$BAG` is the still bag of 12.2. From the laptop, `ssh uav mkdir -p kalibr && scp ~/kalibr_data/d455_kalibr-camchain-imucam.yaml uav:kalibr/` sends the file instead of the scp below.
 
@@ -720,7 +722,20 @@ python3 scripts/jetson/make_d455_settings.py --bag $BAG --which stereo --imu-rat
   --kalibr ~/kalibr/d455_kalibr-camchain-imucam.yaml --kalibr-cam cam0 --imu-noise-scale 3
 ```
 
-It checks the Kalibr file against the stream (topic and 848 x 480) and warns when it differs from the factory values by more than 2 cm or 2 degrees. It prints `imu_time_offset:=<value>`. Pass it to every launch (0.0 without Kalibr). Propeller vibration raises the IMU noise. Use `--imu-noise-scale` 2 to 5 for flight and check it with the IMU recorded in ladder step 2 (section 20). Better noise values need an Allan deviation of the still IMU over 15 to 24 h ([Kalibr IMU noise model](https://github.com/ethz-asl/kalibr/wiki/IMU-Noise-Model)).
+It checks the Kalibr file against the stream (topic and 848 x 480) and warns when it differs from the factory values by more than 2 cm or 2 degrees. It prints `imu_time_offset:=<value>`. Pass it to every launch (0.0 without Kalibr). Propeller vibration raises the IMU noise. Use `--imu-noise-scale` 2 to 5 for flight and check it with the IMU recorded in ladder step 2 (section 20).
+
+**IMU noise, optional.** Better noise values come from an Allan deviation of the still IMU over 15 to 24 h ([Kalibr IMU noise model](https://github.com/ethz-asl/kalibr/wiki/IMU-Noise-Model)). Put the camera where nothing touches it and power the Jetson from the wall, not the flight battery. The images run but are not saved (about 8 GB per day). `tmux attach -t imu_allan` shows the window again, Ctrl-C there stops early.
+
+```bash
+tmux new -s imu_allan
+source ~/ucslam_ws/ucslam_env.sh
+timeout -s INT 24h ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true \
+  record_images:=false imu_chip:=bmi085 bag_dir:=~/ucslam_bags/imu_allan
+# afterwards, in ~/ucslam
+python3 scripts/jetson/imu_allan.py --bag $(ls -d ~/ucslam_bags/imu_allan/d455_stereo_* | tail -1) --out-dir ~/kalibr/allan
+```
+
+It skips the first 30 min (warm-up) and prints the bench values in Kalibr `imu.yaml` form and the `make_d455_settings.py` flags (`--noise-gyro`, `--noise-acc`, `--gyro-walk`, `--acc-walk`, white noise x 3 for flight).
 
 ## 13 Bench test, stereo pass test
 
