@@ -895,7 +895,7 @@ usleep 100000
 
 Put the SD card in the laptop, save the file as `etc/extras.txt` (create `etc` at the root if needed), put the card back and reboot the Pixhawk. Nothing else may use `TELEM3`. `MAV_0_CONFIG`, `MAV_1_CONFIG`, `MAV_2_CONFIG` and `UXRCE_DDS_CFG` must not name TELEM 3.
 
-**Check.** In the MAVLink console, `mavlink status` lists an instance on `/dev/ttyS1` at 2000000 baud.
+**Check.** In the MAVLink console, `mavlink status` lists an instance on `/dev/ttyS1` at 2000000 baud. PX4 1.18.0 prints two errors at boot (`dmesg`), `stream UTM_GLOBAL_POSITION on device /dev/ttyS1 not found` and the same for `SERVO_OUTPUT_RAW`. They are harmless. Both are 1 Hz extras, and the servo stream runs at 1 Hz anyway under its 1.18 name `SERVO_OUTPUT_RAW_0` (`mavlink status streams`). Checked on this vehicle on 2026-12-31.
 
 ## 16 MAVROS and QGroundControl over Wi-Fi
 
