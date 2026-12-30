@@ -41,6 +41,12 @@ Examples:
     ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo px4:=true base_z:=-0.05 record:=true
     ros2 launch ucslam_ros ucslam_d455.launch.py mode:=dataset bag_name:=circle imu_chip:=bmi055
     ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true view:=true  # Kalibr bag, live window
+    ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo ir_exposure:=8000 ir_gain:=64   # fixed exposure, 8 ms
+
+Infrared exposure: the driver stamps an image at the end of its exposure, half an exposure after its middle. A Kalibr
+timeshift therefore holds for the exposure of its recording only. ir_exposure:=0 (default) keeps auto exposure. A
+fixed ir_exposure and ir_gain, the same for the Kalibr recording and the flights, keep the time offset valid. Recorded
+bags carry the frame metadata (actual_exposure, gain_level) of each image stream.
 
 Needs realsense2_camera 4.54 or newer (launch arguments rgb_camera.color_profile, depth_module.depth_profile,
 depth_module.infra_profile). UCSLAM_REPO must point to the repository.
@@ -106,6 +112,10 @@ ARGS = [
     ("accel_fps", "", "accelerometer rate, empty: from imu_chip"),
     ("gyro_fps", "200", "gyroscope rate, the rate of the united IMU topic and of IMU.Frequency"),
     ("auto_exposure", "true", "color auto exposure (mono and calib)"),
+    ("ir_exposure", "0", "infrared exposure in microseconds (stereo and dataset), 0: auto exposure. The driver stamps "
+                         "an image at the end of its exposure, so a Kalibr timeshift holds for one exposure only. Give "
+                         "the Kalibr recording and the flights the same value"),
+    ("ir_gain", "16", "infrared gain with ir_exposure, 16 to 248"),
     ("initial_reset", "false", "reset the camera at start, helps after a USB error"),
     ("record", "false", "record a bag (mcap) of the camera, IMU, tf and UC-SLAM topics"),
     ("record_images", "true", "with record: also the images (about 2 GB per minute in mono and calib)"),
@@ -192,6 +202,16 @@ def _setup(context):
     if v["imu_chip"] not in ACCEL_FPS and v["imu_chip"] != "auto" and not v["accel_fps"]:
         raise RuntimeError(f"imu_chip must be auto, bmi055 or bmi085, got {v['imu_chip']!r}")
     profile = f"{v['width']}x{v['height']}x{v['fps']}"
+    try:
+        ir_exp, ir_gain, fps = int(v["ir_exposure"]), int(v["ir_gain"]), float(v["fps"])
+    except ValueError:
+        raise RuntimeError(f"ir_exposure, ir_gain and fps must be numbers, got {v['ir_exposure']!r}, "
+                           f"{v['ir_gain']!r} and {v['fps']!r}") from None
+    if ir_exp < 0 or ir_exp > 1e6 / fps:
+        # A longer manual exposure than the frame time makes the camera lower its frame rate.
+        raise RuntimeError(f"ir_exposure must be 0 (auto) or 1 to {int(1e6 / fps)} us at {v['fps']} fps, got {ir_exp}")
+    if not 16 <= ir_gain <= 248:
+        raise RuntimeError(f"ir_gain must be 16 to 248, got {ir_gain}")
     cam = f"/{v['camera_namespace']}/{v['camera_name']}" if v["camera_namespace"] else f"/{v['camera_name']}"
     t_color, t_imu = f"{cam}/color/image_raw", f"{cam}/imu"
     t_ir1, t_ir2 = f"{cam}/infra1/image_rect_raw", f"{cam}/infra2/image_rect_raw"
@@ -232,6 +252,12 @@ def _setup(context):
             rs.update({"enable_color": "false", "enable_depth": "false", "enable_infra1": "true",
                        "enable_infra2": "true", "depth_module.infra_profile": profile,
                        "config_file": os.path.join(D455, "realsense_stereo.yaml")})
+        if mode in ("stereo", "dataset"):
+            if ir_exp > 0:
+                rs.update({"depth_module.enable_auto_exposure": "false", "depth_module.exposure": str(ir_exp),
+                           "depth_module.gain": str(ir_gain)})
+            actions.append(LogInfo(msg="ucslam_d455: infrared " + (
+                f"exposure {ir_exp} us, gain {ir_gain}" if ir_exp > 0 else "auto exposure (ir_exposure:=0)")))
         actions.append(_include(os.path.join(rs_share, "launch", "rs_launch.py"), rs))
 
     # ---- UC-SLAM
@@ -343,6 +369,10 @@ def _setup(context):
         if flag("record_images"):
             topics += {"mono": [t_color], "stereo": [t_ir1, t_ir2], "calib": [t_color, t_depth],
                        "dataset": [t_color, t_ir1, t_ir2]}[mode]
+            # Frame metadata (exposure, gain, stamps) of each image stream, about 20 kB/s each.
+            topics += {"mono": [f"{cam}/color/metadata"], "stereo": [f"{cam}/infra1/metadata"],
+                       "calib": [f"{cam}/color/metadata"],
+                       "dataset": [f"{cam}/color/metadata", f"{cam}/infra1/metadata"]}[mode]
         if run_slam:
             topics += ["/ucslam/slam_node/odom", "/ucslam/slam_node/pose", "/ucslam/slam_node/status",
                        "/ucslam/depth_request", "/ucslam/depth_prior"]
