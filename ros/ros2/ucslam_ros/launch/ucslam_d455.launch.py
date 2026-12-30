@@ -40,6 +40,7 @@ Examples:
     ros2 launch ucslam_ros ucslam_d455.launch.py mode:=mono engine:=$HOME/engines/da2b.plan
     ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo px4:=true base_z:=-0.05 record:=true
     ros2 launch ucslam_ros ucslam_d455.launch.py mode:=dataset bag_name:=circle imu_chip:=bmi055
+    ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true view:=true  # Kalibr bag, live window
 
 Needs realsense2_camera 4.54 or newer (launch arguments rgb_camera.color_profile, depth_module.depth_profile,
 depth_module.infra_profile). UCSLAM_REPO must point to the repository.
@@ -54,6 +55,7 @@ from launch.actions import DeclareLaunchArgument, ExecuteProcess, GroupAction, I
     OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 REPO = os.environ.get("UCSLAM_REPO", "")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -89,6 +91,8 @@ ARGS = [
     ("publish_tf", "true", "UC-SLAM broadcasts the tf map -> imu"),
     ("viewer", "false", "Pangolin viewer"),
     ("rviz", "false", "start RViz with the video, path and map"),
+    ("view", "false", "show the camera images side by side in a window, to check a recording. "
+                      "q closes the window, the camera and the recording go on"),
     ("trajectory_name", "ucslam", "saved files f_<name>.txt and kf_<name>.txt"),
     ("use_sim_time", "false", "UC-SLAM nodes use /clock (replays). The camera is never started with it"),
     ("camera", "true", "start the RealSense driver. false: the topics come from a bag replay"),
@@ -324,6 +328,13 @@ def _setup(context):
             "the values of the bridge's parameter file"
         actions.append(LogInfo(msg=f"ucslam_d455: PX4 bridge, output {v['px4_output']}, mount {mount}"))
         actions.append(_include(os.path.join(share, "launch", "px4_bridge.launch.py"), p))
+
+    # ---- image window
+    if flag("view"):
+        shown = {"mono": [t_color], "stereo": [t_ir1, t_ir2], "calib": [t_color],
+                 "dataset": [t_color, t_ir1, t_ir2]}[mode]
+        actions.append(Node(package="ucslam_ros", executable="d455_view.py", name="d455_view", output="screen",
+                            arguments=["--topics"] + shown))
 
     # ---- bag
     if flag("record") or mode == "dataset":

@@ -22,6 +22,8 @@
   <depend>ucslam_msgs</depend>
   <exec_depend>ucslam_depth</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

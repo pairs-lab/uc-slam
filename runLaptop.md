@@ -217,7 +217,7 @@ ros2 topic hz /camera/camera/imu
 | BMI055 | SKU K83122-100 | `imu_chip:=bmi055` |
 | BMI085 | SKU K83122-110/111, D455f | `imu_chip:=bmi085` |
 
-The image has no `pyrealsense2`, so always give the chip. The lab D455 (serial 311322303539) has a BMI085, checked on the Jetson 2026-12-28.
+The image has no `pyrealsense2`, so always give the chip. Add `view:=true` to see the images in a window (`q` closes it, the camera goes on). The lab D455 (serial 311322303539) has a BMI085, checked on the Jetson 2026-12-28.
 
 **Check.** The D455 on USB 3.2, firmware 5.17.3.10 or newer. About 30 Hz and 200 Hz. The launch log shows `Open profile` with `Accel` and `FPS: 200`, and no `Given value ... is invalid`. With the wrong chip the IMU does not stop, the accelerometer falls back to 100 Hz with that message.
 
