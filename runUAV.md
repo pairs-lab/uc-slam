@@ -651,7 +651,7 @@ tagSpacing: 0.3     # gap between two tags divided by tagSize
 # Jetson
 source ~/ucslam_ws/ucslam_env.sh
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi085 \
-  ir_exposure:=<us> ir_gain:=<gain>
+  ir_exposure:=<us> ir_gain:=<gain> initial_reset:=true
 # or laptop, D455 moved to a USB 3 port of the laptop, container of runLaptop.md section 4
 ucslam_up
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi085 view:=true \
@@ -721,6 +721,8 @@ ros2 topic echo --once --full-length /camera/camera/infra1/metadata | grep -o -E
 
 Take at most 8000 us against motion blur and raise the gain by the same factor for about the same brightness, `ir_gain` = `gain_level` x `actual_exposure` / `ir_exposure`, at most 248. For 32000 us at gain 16 that is `ir_exposure:=8000 ir_gain:=64`. Give the same pair to the Kalibr recording (step 3) and to every later launch (sections 13, 18.3 and 23.6). Recorded bags keep the exposure of each image (`infra1/metadata`).
 
+**Camera clock.** Every 71 min 35 s (2^32 us) a 32-bit microsecond clock of the camera rolls over. The image and IMU stamps then go wrong for a few seconds, by up to 48 ms. Once in 12 rollovers of a 15 h recording they stayed wrong for 60 s and fell 2.6 s behind. `initial_reset:=true` resets the camera at the start, which restarts its clocks, so the first rollover comes 71 min later (checked once on the Jetson, 2026-12-31). The reset adds about 7 s to the start. Use it on the Jetson in step 3 and in sections 13, 18.3 and 23.6, and keep each run under 70 min. It is not tested on the laptop.
+
 **7. Settings file, on the Jetson.** `$BAG` is the still bag of 12.2. From the laptop, `ssh uav mkdir -p kalibr && scp ~/kalibr_data/d455_kalibr-camchain-imucam.yaml uav:kalibr/` sends the file instead of the scp below.
 
 ```bash
@@ -752,7 +754,7 @@ Props off, no MAVROS yet. After every boot run `sudo jetson_clocks` first (secti
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi085 imu_time_offset:=0.0 \
-  ir_exposure:=<us> ir_gain:=<gain>
+  ir_exposure:=<us> ir_gain:=<gain> initial_reset:=true
 ```
 
 In a second window
@@ -985,7 +987,7 @@ Use three tmux windows on the Jetson. Window 1 runs MAVROS (section 16.1). Windo
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi085 imu_time_offset:=0.0 \
-  ir_exposure:=<us> ir_gain:=<gain> \
+  ir_exposure:=<us> ir_gain:=<gain> initial_reset:=true \
   px4:=true px4_output:=odometry px4_params_file:=$HOME/ucslam_ws/px4_bridge_uav1.yaml \
   base_x:=0.0 base_y:=0.03 base_z:=-0.05 record:=true record_images:=false
 ```
@@ -1407,7 +1409,7 @@ python3 scripts/jetson/mocap_bridge.py --test
 | 1 hw_api | as in section 23.1 |
 | 2 VRPN client | `ros2 launch vrpn_mocap client.launch.yaml server:=<motive-ip> port:=3883` |
 | 3 OptiTrack bridge | `python3 ~/ucslam/scripts/jetson/mocap_bridge.py` |
-| 4 recorder, one run per flight | `ros2 launch ucslam_ros ucslam_d455.launch.py mode:=dataset imu_chip:=bmi085 ir_exposure:=<us> ir_gain:=<gain> bag_name:=line` |
+| 4 recorder, one run per flight | `ros2 launch ucslam_ros ucslam_d455.launch.py mode:=dataset imu_chip:=bmi085 ir_exposure:=<us> ir_gain:=<gain> initial_reset:=true bag_name:=line` |
 | 5 to 7 core, autostart, status | as in section 23.1. Start the core when the bridge says `sending` and the vehicle stands on the take-off spot |
 
 `ros2 topic list | grep vrpn` shows the topic of the rigid body. If it is not `/vrpn_mocap/x500/pose`, give the right one to the bridge (`--topic`) and to the recorder (`mocap_topic:=`). Read the bridge with `ros2 topic echo --once /mocap_bridge/status | grep -E 'key|value'`.
