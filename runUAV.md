@@ -659,7 +659,7 @@ ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=tr
   ir_exposure:=8000 ir_gain:=65
 ```
 
-`ir_exposure` is always 8000. `ir_gain` depends on the light, 65 is the lab with the light on. **Time offset and exposure** below shows how to measure it. The launch must print `infrared exposure 8000 us, gain 65`. On the laptop run `build_ws.sh` once after `git pull`, because an older build ignores both values without a message. `view:=true` opens a window with both IR images and their rates while the bag records. It needs a screen. Without one only the window is missing. On the Jetson it is installed but not tried yet. `q` closes the window, the camera and the bag go on. Check that the tags are sharp before you start the motion. Hold the camera, or the vehicle, at the distance of the board table above. The board should fill about half of the image.
+`ir_exposure` is always 8000. `ir_gain` depends on the light, 65 is the lab with the light on. **Time offset and exposure** below shows how to measure it. The launch must print `infrared exposure 8000 us, gain 65`. On the laptop run `build_ws.sh` once after `git pull`, because an older build ignores both values without a message. `view:=true` opens a window with both IR images and their rates while the bag records. It needs a screen. Without one only the window is missing. On the Jetson it is installed but not tried yet. Section 14.3 shows the images of the Jetson on the laptop instead. `q` closes the window, the camera and the bag go on. Check that the tags are sharp before you start the motion. Hold the camera, or the vehicle, at the distance of the board table above. The board should fill about half of the image.
 
 | Time | Motion |
 |---|---|
@@ -832,7 +832,7 @@ ssh uav hostname
 
 tmux keys are `Ctrl-b c` for a new window, `Ctrl-b n` for the next one and `Ctrl-b d` to detach.
 
-During flights keep the laptop off the Jetson's ROS domain. Never subscribe to images over Wi-Fi. It loads both the Jetson and the link.
+During flights keep the laptop off the Jetson's ROS domain. Never subscribe to images over Wi-Fi in flight. It loads both the Jetson and the link.
 
 ### 14.3 RViz on the laptop, bench only
 
@@ -847,6 +847,14 @@ rviz2 -d /ws/ucslam/ros/ros2/ucslam_ros/rviz/ucslam.rviz
 Leave the **Video** display empty, its topic stays on the Jetson. Over the lab Wi-Fi a test topic from the Jetson reached the laptop container on 2026-12-31 (Cyclone DDS on both sides). RViz with the real topics is not tried yet. If no topic arrives, the router blocks multicast.
 
 **Check.** The path and the map points follow the camera.
+
+**Camera images on the laptop**, for the Kalibr recording (section 12.3). Start the recording on the Jetson, then run this in a laptop terminal while the container runs.
+
+```bash
+docker exec -it ucslam bash -ic 'export ROS_DOMAIN_ID=42 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; ros2 run ucslam_ros d455_view.py --topics /camera/camera/infra1/image_rect_raw /camera/camera/infra2/image_rect_raw'
+```
+
+Both machines must be on the same Wi-Fi, Tailscale is not enough for ROS 2. Over the lab Wi-Fi the laptop got 27 to 28 images per second (23 MB/s), and the bag on the Jetson lost none (2026-12-31). `q` closes the window only.
 
 ## 15 Jetson and Pixhawk serial link
 
