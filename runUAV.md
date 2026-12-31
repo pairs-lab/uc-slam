@@ -546,6 +546,7 @@ make -j2 && sudo make install && cd .. && sudo ./scripts/setup_udev_rules.sh
 mkdir -p ~/rs_ws/src && cd ~/rs_ws/src
 git clone -b ros2-master https://github.com/realsenseai/realsense-ros.git
 git -C realsense-ros checkout "$(git -C realsense-ros tag --list '*4.58*' | sort -V | tail -1)"
+sed -i 's/\r$//' realsense-ros/realsense2_camera_msgs/msg/Metadata.msg      # Windows line end, rosbags cannot read bags with it
 cd ~/rs_ws && source /opt/ros/humble/setup.bash && colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release
 cd ~/ucslam && scripts/jetson/setup_jetson.sh --steps ws --no-realsense-apt
 ```
@@ -678,7 +679,7 @@ python3 -m venv ~/rosbags-venv && ~/rosbags-venv/bin/pip install rosbags
   --include-topic /camera/camera/infra1/image_rect_raw /camera/camera/infra2/image_rect_raw /camera/camera/imu
 ```
 
-Checked with rosbags 0.11.11 on a ROS 2 Humble MCAP bag with these three topics. The ROS 1 bag holds `sensor_msgs/Image` and `sensor_msgs/Imu` with the stamps unchanged.
+Checked with rosbags 0.11.11 on a ROS 2 Humble MCAP bag with these three topics. The ROS 1 bag holds `sensor_msgs/Image` and `sensor_msgs/Imu` with the stamps unchanged. If it stops with `Could not parse`, see section 25.
 
 **5. Stereo pair, in the container.** Kalibr writes its files next to the bag.
 
@@ -719,7 +720,7 @@ rosrun kalibr kalibr_calibrate_imu_camera --bag d455_kalibr.bag --target aprilgr
 ros2 topic echo --once --full-length /camera/camera/infra1/metadata | grep -o -E '"(actual_exposure|gain_level)":[0-9]+'
 ```
 
-Take at most 8000 us against motion blur and raise the gain by the same factor for about the same brightness, `ir_gain` = `gain_level` x `actual_exposure` / `ir_exposure`, at most 248. For 32000 us at gain 16 that is `ir_exposure:=8000 ir_gain:=64`. Give the same pair to the Kalibr recording (step 3) and to every later launch (sections 13, 18.3 and 23.6). Recorded bags keep the exposure of each image (`infra1/metadata`).
+Take at most 8000 us against motion blur and raise the gain by the same factor for about the same brightness, `ir_gain` = `gain_level` x `actual_exposure` / `ir_exposure`, at most 248. For 32000 us at gain 16 that is `ir_exposure:=8000 ir_gain:=64`. Checked on the Jetson on 2026-12-31, the images stayed as bright (mean 67.5 and 66.1 of 255). Give the same pair to the Kalibr recording (step 3) and to every later launch (sections 13, 18.3 and 23.6). Recorded bags keep the exposure of each image (`infra1/metadata`).
 
 **Camera clock.** Every 71 min 35 s (2^32 us) a 32-bit microsecond clock of the camera rolls over. The image and IMU stamps then go wrong for a few seconds, by up to 48 ms. Once in 12 rollovers of a 15 h recording they stayed wrong for 60 s and fell 2.6 s behind. `initial_reset:=true` resets the camera at the start, which restarts its clocks, so the first rollover comes 71 min later (checked once on the Jetson, 2026-12-31). The reset adds about 7 s to the start. Use it on the Jetson in step 3 and in sections 13, 18.3 and 23.6, and keep each run under 70 min. It is not tested on the laptop.
 
@@ -1137,7 +1138,7 @@ MAKEFLAGS=-j2 colcon build --parallel-workers 2 --cmake-args -DCMAKE_BUILD_TYPE=
 printf '#!/bin/sh\nshift\nexec "$@"\n' > /usr/local/bin/debug_roslaunch && chmod +x /usr/local/bin/debug_roslaunch
 ```
 
-The last line is needed because `api.launch.py` starts its node through `debug_roslaunch`, a lab tool that no package installs.
+The last line is needed because `api.launch.py` starts its node through `debug_roslaunch`, a lab tool that no package installs. The launch also needs a real terminal, so do not pipe its output.
 
 The lines marked arm64 give what the PAIRS apt repository has for amd64 only. `pairs_mpc_solvers` comes from source, nlopt and moreutils from Ubuntu, and `pairs_nloptConfig.cmake` lets pairs find Ubuntu's nlopt. rosdep still says it cannot resolve `moreutils`, `nlopt` and `pairs-geographiclib-datasets`. That is fine, the lines above install them. On the Orin NX the build took about 45 min (2026-12-31).
 
@@ -1548,6 +1549,7 @@ mkdir -p $D && rsync -a uav:ucslam_out uav:ucslam_bags $D/
 | no Position mode in QGroundControl | vision not fused | section 19.2 |
 | no odometry inside the pairs container | Humble to Jazzy hop | section 23.2 |
 | `ros2 topic echo` or `ros2 topic info` on the Jetson host fails with `unknown tag 'rclpy.type_hash.TypeHash'` | the container started the ROS 2 daemon | `pairs ros2 daemon stop`, then `ros2 daemon start` on the host (section 23.1) |
+| `rosbags-convert` stops with `Could not parse` and `realsense2_camera_msgs/msg/Metadata` | a Windows line end in the driver's `Metadata.msg`, copied into every bag | `sed -i 's/\r$//' ~/rs_ws/install/realsense2_camera_msgs/share/realsense2_camera_msgs/msg/Metadata.msg`, then record again. In the laptop container the file is under `/opt/ros/humble/share` |
 | hw_api stops with `debug_roslaunch` not found | the lab tool is missing in the container | last line of the build in section 21 |
 | the pairs core stops in flight, `malloc()` message or exit code -6 or -11 | two threads share one pointer in the `passthrough` estimator | crash fix of section 21 |
 | pairs disarms right after arming | armed before autostart was ready | restart autostart, wait for `can_takeoff` (section 23.3) |
