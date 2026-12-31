@@ -842,7 +842,7 @@ export ROS_DOMAIN_ID=42 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 rviz2 -d /ws/ucslam/ros/ros2/ucslam_ros/rviz/ucslam.rviz
 ```
 
-Leave the **Video** display empty, its topic stays on the Jetson. Not tried over Wi-Fi yet. If no topic arrives, the router blocks multicast.
+Leave the **Video** display empty, its topic stays on the Jetson. Over the lab Wi-Fi a test topic from the Jetson reached the laptop container on 2026-12-31 (Cyclone DDS on both sides). RViz with the real topics is not tried yet. If no topic arrives, the router blocks multicast.
 
 **Check.** The path and the map points follow the camera.
 
