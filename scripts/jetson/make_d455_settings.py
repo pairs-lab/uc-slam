@@ -621,6 +621,16 @@ def collect_live(tp: Dict[str, str], seconds: float, need: List[str], timeout_s:
 
 # --------------------------------------------------------------------- main --
 
+def noise_provenance(a: argparse.Namespace) -> str:
+    """Header line naming where the four IMU noise keys come from."""
+    given = [k for k, v in (("NoiseGyro", a.noise_gyro), ("NoiseAcc", a.noise_acc), ("GyroWalk", a.gyro_walk),
+                            ("AccWalk", a.acc_walk)) if v is not None]
+    if len(given) == 4:
+        return "IMU noise: NoiseGyro, NoiseAcc, GyroWalk and AccWalk from the arguments."
+    return (f"IMU noise: D435i start values, white noise x {a.imu_noise_scale:g}"
+            + (f", {', '.join(given)} from the arguments." if given else "."))
+
+
 def build_files(c: Collected, a: argparse.Namespace, cfg: Optional[dict] = None) -> Dict[str, str]:
     """Settings texts by output name, from what was collected. Prints the measured values and the warnings."""
     cfg = cfg or G.load_config()
@@ -736,9 +746,7 @@ def build_files(c: Collected, a: argparse.Namespace, cfg: Optional[dict] = None)
         prov = [f"Intrinsics and distortion: {src}.", tsrc,
                 f"IMU.Frequency: sampling rate {hz:.2f} Hz measured on {c.imu_frame} ({rate['n']} messages, "
                 f"requested {a.imu_rate:.0f} Hz).",
-                f"IMU noise: D435i start values, white noise x {a.imu_noise_scale:g}"
-                + (", overridden by arguments." if any(v is not None for v in (a.noise_gyro, a.noise_acc, a.gyro_walk,
-                                                                                 a.acc_walk)) else ".")]
+                noise_provenance(a)]
         if constants is None:
             print("WARNING: no --constants given. The mono file is written with UCSLAM.PriorNet 0 (depth prior OFF). "
                   "Run fit_depth_constants.py, then this script again with --constants.")
@@ -766,7 +774,7 @@ def build_files(c: Collected, a: argparse.Namespace, cfg: Optional[dict] = None)
         prov = [f"Intrinsics: camera_info of infra1, Stereo.b from infra2 ({c.source}).", tsrc,
                 f"IMU.Frequency: sampling rate {hz:.2f} Hz measured ({rate['n']} messages, requested "
                 f"{a.imu_rate:.0f} Hz).",
-                f"IMU noise: D435i start values, white noise x {a.imu_noise_scale:g}."]
+                noise_provenance(a)]
         out[STEREO_NAME] = build_stereo(cfg, cam, b, T, hz, a.fps, noise, prov)
     if kal is not None:
         print(f"Kalibr timeshift_cam_imu {kal['timeshift_cam_imu']:+.5f} s: launch with "
