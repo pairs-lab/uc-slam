@@ -848,13 +848,31 @@ Leave the **Video** display empty, its topic stays on the Jetson. Over the lab W
 
 **Check.** The path and the map points follow the camera.
 
-**Camera images on the laptop**, for the Kalibr recording (section 12.3). Start the recording on the Jetson, then run this in a laptop terminal while the container runs.
+**Helpers on the laptop, once.** The Jetson's `~/.bashrc` already sets domain 42 and Cyclone DDS. The laptop has ROS only in the container, so its `~/.bashrc` gets three commands.
 
 ```bash
-docker exec -it ucslam bash -ic 'export ROS_DOMAIN_ID=42 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; ros2 run ucslam_ros d455_view.py --topics /camera/camera/infra1/image_rect_raw /camera/camera/infra2/image_rect_raw'
+cat >> ~/.bashrc <<'EOF'
+# Jetson over the Wi-Fi, runUAV.md 14.3
+jetson() { ssh uav -t tmux new -A -s uav; }
+jetson_ros() {
+  docker exec -it -e ROS_DOMAIN_ID=42 -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ucslam bash -ic '[ $# -gt 0 ] && exec "$@"; exec bash' _ "$@"
+}
+jetson_view() {
+  jetson_ros ros2 run ucslam_ros d455_view.py --topics /camera/camera/infra1/image_rect_raw /camera/camera/infra2/image_rect_raw
+}
+EOF
+source ~/.bashrc
 ```
 
-Both machines must be on the same Wi-Fi, Tailscale is not enough for ROS 2. Over the lab Wi-Fi the laptop got 27 to 28 images per second (23 MB/s), and the bag on the Jetson lost none (2026-12-31). `q` closes the window only.
+| Command on the laptop | Does |
+|---|---|
+| `jetson` | logs in to the Jetson, in tmux |
+| `jetson_ros ros2 topic list` | runs one ROS command on the topics of the Jetson. `jetson_ros` alone opens a shell |
+| `jetson_view` | shows both infrared images, for the Kalibr recording (section 12.3). `q` closes the window only |
+
+The container keeps its own domain 43 for everything else. Before a flight run `jetson_ros ros2 daemon stop`, so the laptop leaves the domain of the Jetson.
+
+Both machines must be on the same Wi-Fi, Tailscale is not enough for ROS 2. Over the lab Wi-Fi the laptop got 27 to 28 images per second (23 MB/s), and the bag on the Jetson lost none (2026-12-31).
 
 ## 15 Jetson and Pixhawk serial link
 
