@@ -646,7 +646,7 @@ tagSize: 0.088      # edge of one black tag as measured, m
 tagSpacing: 0.3     # gap between two tags divided by tagSize
 ```
 
-**3. Record, on the Jetson or the laptop.** Props off. Board on a wall in good light, no other AprilTags in view. Use the D455 that flies (serial 311322303539 in `rs-enumerate-devices -s`). The calibration of another unit does not apply.
+**3. Record, on the Jetson or the laptop.** Props off. Any bright room works, it does not have to be the flight room. Board on a wall in good light, no other AprilTags in view. Use the D455 that flies (serial 311322303539 in `rs-enumerate-devices -s`). The calibration of another unit does not apply.
 
 ```bash
 # Jetson
@@ -721,7 +721,7 @@ ros2 topic echo --once --full-length /camera/camera/infra1/metadata | grep -o -E
   awk -F: '/exposure/{e=$2} /gain/{g=$2} END{v=g*e/8000; print (!e ? "no camera" : "ir_exposure:=8000 ir_gain:=" (v>248 ? 248 : v<16 ? 16 : int(v)))}'
 ```
 
-It prints both launch arguments. The gain is `gain_level` x `actual_exposure` / 8000, from 16 to 248, so the images stay as bright as with auto exposure (mean 67.5 and 66.1 of 255 on the Jetson, 2026-12-31). If it prints 248, the place is too dark, so add light. Recorded bags keep the exposure of each image (`infra1/metadata`).
+It prints both launch arguments. The gain is `gain_level` x `actual_exposure` / 8000, from 16 to 248, so the images stay as bright as with auto exposure (mean 67.5 and 66.1 of 255 on the Jetson, 2026-12-31). If it prints 248, the place is too dark, so add light. Only the exposure must be the same in the Kalibr recording and in the flights. The light and the gain may differ, so measure the gain in each room. Measure in the flight room before you record for Kalibr, because 8000 us must be bright enough there. Switch Motive on first. The OptiTrack cameras shine infrared light (850 nm), and the infrared cameras of the D455 can probably see it. Recorded bags keep the exposure of each image (`infra1/metadata`).
 
 **Camera clock.** Every 71 min 35 s (2^32 us) a 32-bit microsecond clock of the camera rolls over. The image and IMU stamps then go wrong for a few seconds, by up to 48 ms. Once in 12 rollovers of a 15 h recording they stayed wrong for 60 s and fell 2.6 s behind. `initial_reset:=true` resets the camera at the start, which restarts its clocks, so the first rollover comes 71 min later (checked once on the Jetson, 2026-12-31). The reset adds about 7 s to the start. Use it on the Jetson in step 3 and in sections 13, 18.3 and 23.6, and keep each run under 70 min. It is not tested on the laptop.
 
@@ -1430,7 +1430,7 @@ python3 scripts/jetson/mocap_bridge.py --test
 | 4 recorder, one run per flight | `ros2 launch ucslam_ros ucslam_d455.launch.py mode:=dataset imu_chip:=bmi085 ir_exposure:=8000 ir_gain:=65 initial_reset:=true bag_name:=line` |
 | 5 to 7 core, autostart, status | as in section 23.1. Start the core when the bridge says `sending` and the vehicle stands on the take-off spot |
 
-`ros2 topic list | grep vrpn` shows the topic of the rigid body. If it is not `/vrpn_mocap/x500/pose`, give the right one to the bridge (`--topic`) and to the recorder (`mocap_topic:=`). Measure `ir_gain` in the light of the flight volume first (section 12.3). Read the bridge with `ros2 topic echo --once /mocap_bridge/status | grep -E 'key|value'`.
+`ros2 topic list | grep vrpn` shows the topic of the rigid body. If it is not `/vrpn_mocap/x500/pose`, give the right one to the bridge (`--topic`) and to the recorder (`mocap_topic:=`). Measure `ir_gain` in the flight volume first, with Motive on (section 12.3), and look at the infrared images for flicker. Read the bridge with `ros2 topic echo --once /mocap_bridge/status | grep -E 'key|value'`.
 
 | Bridge status key | Expected |
 |---|---|
