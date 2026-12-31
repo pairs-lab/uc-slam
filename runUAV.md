@@ -692,16 +692,16 @@ rosrun kalibr kalibr_calibrate_cameras --bag d455_kalibr.bag --target aprilgrid.
 
 **Check** in `d455_kalibr-results-cam.txt` and `d455_kalibr-report-cam.pdf`. The reprojection error is below about 0.5 px. In `d455_kalibr-camchain.yaml` the x of `T_cn_cnm1` of cam1 is about -0.095 m (the baseline).
 
-**6. Camera and IMU, in the container.** The noise values are the IMU noise of the settings file of 12.2.
+**6. Camera and IMU, in the container.** The noise values are those of the settings file, measured on 2026-12-31 with the white noise x 3 (**IMU noise** below). Another D455 needs its own.
 
 ```yaml
-# ~/kalibr_data/imu.yaml
+# ~/kalibr_data/imu.yaml, D455 311322303539, configs/d455/d455_imu_allan.yaml with the white noise x 3
 rostopic: /camera/camera/imu
 update_rate: 200.0
-accelerometer_noise_density: 0.01     # m/s^2/sqrt(Hz)
-accelerometer_random_walk: 0.0001     # m/s^3/sqrt(Hz)
-gyroscope_noise_density: 0.001        # rad/s/sqrt(Hz)
-gyroscope_random_walk: 0.000001       # rad/s^2/sqrt(Hz)
+accelerometer_noise_density: 2.593e-03   # m/s^2/sqrt(Hz)
+accelerometer_random_walk: 1.909e-05     # m/s^3/sqrt(Hz)
+gyroscope_noise_density: 6.654e-04       # rad/s/sqrt(Hz)
+gyroscope_random_walk: 1.507e-06         # rad/s^2/sqrt(Hz)
 ```
 
 ```bash
@@ -729,10 +729,11 @@ Take at most 8000 us against motion blur and raise the gain by the same factor f
 mkdir -p ~/kalibr && scp <user>@<pc>:kalibr_data/d455_kalibr-camchain-imucam.yaml ~/kalibr/
 cd ~/ucslam
 python3 scripts/jetson/make_d455_settings.py --bag $BAG --which stereo --imu-rate 200 \
-  --kalibr ~/kalibr/d455_kalibr-camchain-imucam.yaml --kalibr-cam cam0 --imu-noise-scale 3
+  --kalibr ~/kalibr/d455_kalibr-camchain-imucam.yaml --kalibr-cam cam0 \
+  --noise-gyro 6.654e-04 --noise-acc 2.593e-03 --gyro-walk 1.507e-06 --acc-walk 1.909e-05
 ```
 
-It checks the Kalibr file against the stream (topic and 848 x 480) and warns when it differs from the factory values by more than 2 cm or 2 degrees. It prints `imu_time_offset:=<value>`. Pass it to every launch (0.0 without Kalibr). Propeller vibration raises the IMU noise. Use `--imu-noise-scale` 2 to 5 for flight and check it with the IMU recorded in ladder step 2 (section 20).
+It checks the Kalibr file against the stream (topic and 848 x 480) and warns when it differs from the factory values by more than 2 cm or 2 degrees. It prints `imu_time_offset:=<value>`. Pass it to every launch (0.0 without Kalibr). The four noise flags are the measured values of this D455, white noise x 3 against propeller vibration. Without them the script writes the D435i start values. For a D455 without a measurement use `--imu-noise-scale` 2 to 5 instead. Check the factor with the IMU recorded in ladder step 2 (section 20).
 
 **IMU noise, optional.** Better noise values come from an Allan deviation of the still IMU over 15 to 24 h ([Kalibr IMU noise model](https://github.com/ethz-asl/kalibr/wiki/IMU-Noise-Model)). Put the camera where nothing touches it and power the Jetson from the wall, not the flight battery. The images run but are not saved (about 8 GB per day). `tmux attach -t imu_allan` shows the window again, Ctrl-C there stops early.
 
@@ -745,7 +746,7 @@ timeout -s INT 24h ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo sla
 python3 scripts/jetson/imu_allan.py --bag $(ls -d ~/ucslam_bags/imu_allan/d455_stereo_* | tail -1) --out-dir ~/kalibr/allan
 ```
 
-It skips the first 30 min (warm-up) and prints the bench values in Kalibr `imu.yaml` form and the `make_d455_settings.py` flags (`--noise-gyro`, `--noise-acc`, `--gyro-walk`, `--acc-walk`, white noise x 3 for flight).
+It skips the first 30 min (warm-up) and prints the bench values in Kalibr `imu.yaml` form and the `make_d455_settings.py` flags (`--noise-gyro`, `--noise-acc`, `--gyro-walk`, `--acc-walk`, white noise x 3 for flight). Done for the flight D455 (311322303539) on 2026-12-31. The values are in `configs/d455/d455_imu_allan.yaml` and in steps 6 and 7.
 
 ## 13 Bench test, stereo pass test
 
