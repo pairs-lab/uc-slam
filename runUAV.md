@@ -652,14 +652,14 @@ tagSpacing: 0.3     # gap between two tags divided by tagSize
 # Jetson
 source ~/ucslam_ws/ucslam_env.sh
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi085 \
-  ir_exposure:=<us> ir_gain:=<gain> initial_reset:=true
-# or laptop, D455 moved to a USB 3 port of the laptop, container of runLaptop.md section 4
-ucslam_up
+  ir_exposure:=8000 ir_gain:=65 initial_reset:=true
+# or laptop, D455 moved to a USB 3 port of the laptop, inside the container of runLaptop.md section 4
+sed -i 's/\r$//' /opt/ros/humble/share/realsense2_camera_msgs/msg/Metadata.msg      # section 25
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=true imu_chip:=bmi085 view:=true \
-  ir_exposure:=<us> ir_gain:=<gain>
+  ir_exposure:=8000 ir_gain:=65
 ```
 
-Choose `ir_exposure` and `ir_gain` before you record, see **Time offset and exposure** below. `view:=true` opens a window with both IR images and their rates while the bag records (it needs a screen, and `build_ws.sh` once after `git pull` on the laptop). `q` closes the window, the camera and the bag go on. Check that the tags are sharp before you start the motion. Hold the camera, or the vehicle, at the distance of the board table above. The board should fill about half of the image.
+`ir_exposure` is always 8000. `ir_gain` depends on the light, 65 is the lab with the light on. **Time offset and exposure** below shows how to measure it. The launch must print `infrared exposure 8000 us, gain 65`. On the laptop run `build_ws.sh` once after `git pull`, because an older build ignores both values without a message. `view:=true` opens a window with both IR images and their rates while the bag records. It needs a screen. Without one only the window is missing. On the Jetson it is installed but not tried yet. `q` closes the window, the camera and the bag go on. Check that the tags are sharp before you start the motion. Hold the camera, or the vehicle, at the distance of the board table above. The board should fill about half of the image.
 
 | Time | Motion |
 |---|---|
@@ -714,13 +714,14 @@ rosrun kalibr kalibr_calibrate_imu_camera --bag d455_kalibr.bag --target aprilgr
 
 **Laptop recording.** The intrinsics, the camera to IMU pose and the time offset hold on the Jetson too. The driver stamps images and IMU samples with the camera clock mapped to the host clock (`global_time` in the frame metadata, checked on the Jetson 2026-12-31).
 
-**Time offset and exposure.** The D455 stamps an infrared image at the end of its exposure, not in the middle (checked 2026-12-31, arrival minus stamp stays 7.6 to 8.0 ms for exposures of 5, 15 and 30 ms). So `timeshift_cam_imu` holds for the exposure of the Kalibr recording only. A longer exposure raises `imu_time_offset` by half the difference, and auto exposure reached 32 ms in a dim room. So fix the exposure. In the light of the flights, start the camera with auto exposure (no `ir_exposure`) and read what it picks.
+**Time offset and exposure.** The D455 stamps an infrared image at the end of its exposure, not in the middle (checked 2026-12-31, arrival minus stamp stays 7.6 to 8.0 ms for exposures of 5, 15 and 30 ms). So `timeshift_cam_imu` holds for the exposure of the Kalibr recording only. A longer exposure raises `imu_time_offset` by half the difference, and auto exposure reached 32 ms in a dim room. So fix the exposure at 8000 us, short enough against motion blur, for the Kalibr recording (step 3) and for every later launch (sections 13, 18.3 and 23.6). The gain makes up for the light and does not move the stamp. To measure it, start the camera with auto exposure (the launch of 12.1) in the light of the recording or the flight, and run this in a second window.
 
 ```bash
-ros2 topic echo --once --full-length /camera/camera/infra1/metadata | grep -o -E '"(actual_exposure|gain_level)":[0-9]+'
+ros2 topic echo --once --full-length /camera/camera/infra1/metadata | grep -o -E '"(actual_exposure|gain_level)":[0-9]+' | \
+  awk -F: '/exposure/{e=$2} /gain/{g=$2} END{v=g*e/8000; print (!e ? "no camera" : "ir_exposure:=8000 ir_gain:=" (v>248 ? 248 : v<16 ? 16 : int(v)))}'
 ```
 
-Take at most 8000 us against motion blur and raise the gain by the same factor for about the same brightness, `ir_gain` = `gain_level` x `actual_exposure` / `ir_exposure`, at most 248. For 32000 us at gain 16 that is `ir_exposure:=8000 ir_gain:=64`. Checked on the Jetson on 2026-12-31, the images stayed as bright (mean 67.5 and 66.1 of 255). Give the same pair to the Kalibr recording (step 3) and to every later launch (sections 13, 18.3 and 23.6). Recorded bags keep the exposure of each image (`infra1/metadata`).
+It prints both launch arguments. The gain is `gain_level` x `actual_exposure` / 8000, from 16 to 248, so the images stay as bright as with auto exposure (mean 67.5 and 66.1 of 255 on the Jetson, 2026-12-31). If it prints 248, the place is too dark, so add light. Recorded bags keep the exposure of each image (`infra1/metadata`).
 
 **Camera clock.** Every 71 min 35 s (2^32 us) a 32-bit microsecond clock of the camera rolls over. The image and IMU stamps then go wrong for a few seconds, by up to 48 ms. Once in 12 rollovers of a 15 h recording they stayed wrong for 60 s and fell 2.6 s behind. `initial_reset:=true` resets the camera at the start, which restarts its clocks, so the first rollover comes 71 min later (checked once on the Jetson, 2026-12-31). The reset adds about 7 s to the start. Use it on the Jetson in step 3 and in sections 13, 18.3 and 23.6, and keep each run under 70 min. It is not tested on the laptop.
 
@@ -751,12 +752,12 @@ It skips the first 30 min (warm-up) and prints the bench values in Kalibr `imu.y
 
 ## 13 Bench test, stereo pass test
 
-Props off, no MAVROS yet. After every boot run `sudo jetson_clocks` first (section 10). Without it the CPU drops to 729 MHz and `track_ms_p90` was 34 ms.
+Props off, no MAVROS yet. After every boot run `sudo jetson_clocks` first (section 10). Without it the CPU drops to 729 MHz and `track_ms_p90` was 34 ms. Put in your own time offset and gain (section 12.3).
 
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi085 imu_time_offset:=0.0 \
-  ir_exposure:=<us> ir_gain:=<gain> initial_reset:=true
+  ir_exposure:=8000 ir_gain:=65 initial_reset:=true
 ```
 
 In a second window
@@ -989,12 +990,12 @@ Use three tmux windows on the Jetson. Window 1 runs MAVROS (section 16.1). Windo
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
 ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi085 imu_time_offset:=0.0 \
-  ir_exposure:=<us> ir_gain:=<gain> initial_reset:=true \
+  ir_exposure:=8000 ir_gain:=65 initial_reset:=true \
   px4:=true px4_output:=odometry px4_params_file:=$HOME/ucslam_ws/px4_bridge_uav1.yaml \
   base_x:=0.0 base_y:=0.03 base_z:=-0.05 record:=true record_images:=false
 ```
 
-Put in your own mount, time offset and exposure. `px4_output:=odometry` must be on the command line too, because the launch passes its own default (`vision_pose`) to the bridge. Window 3 watches.
+Put in your own mount, time offset and gain (section 12.3). `px4_output:=odometry` must be on the command line too, because the launch passes its own default (`vision_pose`) to the bridge. Window 3 watches.
 
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
@@ -1426,10 +1427,10 @@ python3 scripts/jetson/mocap_bridge.py --test
 | 1 hw_api | as in section 23.1 |
 | 2 VRPN client | `ros2 launch vrpn_mocap client.launch.yaml server:=<motive-ip> port:=3883` |
 | 3 OptiTrack bridge | `python3 ~/ucslam/scripts/jetson/mocap_bridge.py` |
-| 4 recorder, one run per flight | `ros2 launch ucslam_ros ucslam_d455.launch.py mode:=dataset imu_chip:=bmi085 ir_exposure:=<us> ir_gain:=<gain> initial_reset:=true bag_name:=line` |
+| 4 recorder, one run per flight | `ros2 launch ucslam_ros ucslam_d455.launch.py mode:=dataset imu_chip:=bmi085 ir_exposure:=8000 ir_gain:=65 initial_reset:=true bag_name:=line` |
 | 5 to 7 core, autostart, status | as in section 23.1. Start the core when the bridge says `sending` and the vehicle stands on the take-off spot |
 
-`ros2 topic list | grep vrpn` shows the topic of the rigid body. If it is not `/vrpn_mocap/x500/pose`, give the right one to the bridge (`--topic`) and to the recorder (`mocap_topic:=`). Read the bridge with `ros2 topic echo --once /mocap_bridge/status | grep -E 'key|value'`.
+`ros2 topic list | grep vrpn` shows the topic of the rigid body. If it is not `/vrpn_mocap/x500/pose`, give the right one to the bridge (`--topic`) and to the recorder (`mocap_topic:=`). Measure `ir_gain` in the light of the flight volume first (section 12.3). Read the bridge with `ros2 topic echo --once /mocap_bridge/status | grep -E 'key|value'`.
 
 | Bridge status key | Expected |
 |---|---|
