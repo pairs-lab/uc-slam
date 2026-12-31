@@ -1003,7 +1003,7 @@ ros2 topic hz /uav1/mavros/odometry/out
 
 | Bridge status key | Expected |
 |---|---|
-| `state` | `hold: status: settling` until UC-SLAM is OK, then `sending` |
+| `state` | `waiting for odometry` before the IMU initialization, `hold: status: settling` until UC-SLAM is OK, then `sending` |
 | `output` | `odometry` |
 | `sent`, `invalid` | `sent` grows, `invalid` 0 |
 | `jumps`, `resets` | 0 at rest |
@@ -1145,6 +1145,8 @@ The last line is needed because `api.launch.py` starts its node through `debug_r
 
 UC-SLAM (Humble, host) and pairs (Jazzy, container) meet on one topic, `/uav1/mavros/odometry/out`. Both sides use Cyclone DDS and domain 42. ROS does not support mixing Humble and Jazzy officially. Section 23.2 checks that this topic crosses.
 
+Checked on the Jetson on 2026-12-31 with test messages. Odometry crosses both ways at 30 and 100 Hz, and `ros2 bag record` on the host records the topics of the container. Humble cannot read the node list of Jazzy. So on the host `ros2 node list` misses the pairs nodes, and `ros2 topic info -v` names them `_NODE_NAME_UNKNOWN_`. Python nodes on the host, such as the OptiTrack bridge, may print `invalid data size` from Cyclone DDS when a pairs node starts. Both are harmless.
+
 **Check.** `colcon build` ends without a failed package, and `git -C src/pairs_uav_core/ros_packages/pairs_uav_state_estimators diff --stat` lists `passthrough.cpp`.
 
 ## 22 pairs configs
@@ -1218,8 +1220,14 @@ Set `uav_mass` to the take-off mass with battery, Jetson and camera. The thrust 
 Add a helper to the Jetson's `~/.bashrc`.
 
 ```bash
-pairs() { docker exec -it pairs bash -lc 'source /opt/ros/jazzy/setup.bash && source /pairs_ws/install/setup.bash && cd /pairs_ws/config && exec "$@"' pairs "$@"; }
+pairs() {
+  # 11553 is the ROS 2 daemon port of domain 42. Start the daemon on the host if none runs
+  (exec 3<> /dev/tcp/127.0.0.1/11553) 2> /dev/null || (source ~/ucslam_ws/ucslam_env.sh > /dev/null 2>&1; ROS_DOMAIN_ID=42 ros2 daemon start > /dev/null 2>&1)
+  docker exec -it pairs bash -lc 'source /opt/ros/jazzy/setup.bash && source /pairs_ws/install/setup.bash && cd /pairs_ws/config && exec "$@"' pairs "$@"
+}
 ```
+
+With `--net host` the host and the container share one ROS 2 daemon per domain. A daemon started in the container (Jazzy) breaks `ros2 topic echo` and `ros2 topic info` on the host with `unknown tag 'rclpy.type_hash.TypeHash'`. A daemon of the host (Humble) serves both, so the helper starts it first. The first call takes about 3.5 s, later calls 0.4 s.
 
 Stop the MAVROS of section 16.1 first. Only one process may own `/dev/pixhawk`, and pairs starts its own MAVROS with the same `/uav1/mavros` names. QGroundControl over TCP 5760 still works.
 
@@ -1532,6 +1540,7 @@ mkdir -p $D && rsync -a uav:ucslam_out uav:ucslam_bags $D/
 | `vehicle_visual_odometry` silent | wrong topic or output | section 18.1, `px4_output:=odometry` |
 | no Position mode in QGroundControl | vision not fused | section 19.2 |
 | no odometry inside the pairs container | Humble to Jazzy hop | section 23.2 |
+| `ros2 topic echo` or `ros2 topic info` on the Jetson host fails with `unknown tag 'rclpy.type_hash.TypeHash'` | the container started the ROS 2 daemon | `pairs ros2 daemon stop`, then `ros2 daemon start` on the host (section 23.1) |
 | hw_api stops with `debug_roslaunch` not found | the lab tool is missing in the container | last line of the build in section 21 |
 | the pairs core stops in flight, `malloc()` message or exit code -6 or -11 | two threads share one pointer in the `passthrough` estimator | crash fix of section 21 |
 | pairs disarms right after arming | armed before autostart was ready | restart autostart, wait for `can_takeoff` (section 23.3) |
