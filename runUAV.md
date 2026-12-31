@@ -1126,8 +1126,11 @@ pip3 install --break-system-packages gitman
 cd /pairs_ws/src
 git clone -b ros2 https://github.com/pairs-lab/pairs_uav_core.git
 git clone -b ros2 https://github.com/pairs-lab/pairs_uav_px4_api.git
+git clone -b ros2 https://github.com/pairs-lab/pairs_mpc_solvers.git            # arm64
 cd pairs_uav_core/ros_packages && gitman install
 git -C pairs_uav_state_estimators apply /ucslam/pairs_passthrough_race.patch     # crash fix
+apt-get install -y libnlopt-dev libnlopt-cxx-dev moreutils                       # arm64
+mkdir -p /usr/local/lib/cmake/nlopt && cp /ucslam/pairs_nloptConfig.cmake /usr/local/lib/cmake/nlopt/nloptConfig.cmake   # arm64
 cd /pairs_ws
 rosdep update && rosdep install --from-paths src --ignore-src -r -y
 MAKEFLAGS=-j2 colcon build --parallel-workers 2 --cmake-args -DCMAKE_BUILD_TYPE=Release
@@ -1135,6 +1138,10 @@ printf '#!/bin/sh\nshift\nexec "$@"\n' > /usr/local/bin/debug_roslaunch && chmod
 ```
 
 The last line is needed because `api.launch.py` starts its node through `debug_roslaunch`, a lab tool that no package installs.
+
+The lines marked arm64 give what the PAIRS apt repository has for amd64 only. `pairs_mpc_solvers` comes from source, nlopt and moreutils from Ubuntu, and `pairs_nloptConfig.cmake` lets pairs find Ubuntu's nlopt. rosdep still says it cannot resolve `moreutils`, `nlopt` and `pairs-geographiclib-datasets`. That is fine, the lines above install them. On the Orin NX the build took about 45 min (2026-12-31).
+
+Without `/dev/pixhawk` (section 15.2 not done yet) leave out the `--device` line and build first. After 15.2 keep the build with `docker commit pairs pairs:built`, remove the container with `docker rm -f pairs` and run the same `docker run` with `pairs:built` in place of `ros:jazzy`. The workspace stays in `~/pairs_ws`.
 
 **Do not fly without the crash fix.** Two threads of the pairs core use one pointer of the `passthrough` estimator without a common lock, and the core can crash in the air. Simulated flights under a memory checker, 1 to 3 minutes each
 
