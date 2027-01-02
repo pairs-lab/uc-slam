@@ -864,6 +864,8 @@ EOF
 source ~/.bashrc
 ```
 
+The container must run first. Type `ucslam_up` in one terminal and leave it open. It is gone after a reboot or after `exit`, and then the helpers say `No such container: ucslam`.
+
 | Command on the laptop | Does |
 |---|---|
 | `jetson` | logs in to the Jetson, in tmux |
