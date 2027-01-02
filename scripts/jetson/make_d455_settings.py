@@ -29,6 +29,8 @@ What comes from where:
     IMU.Frequency                            measured on the IMU topic (mean rate over the stamps)
     IMU.NoiseGyro, NoiseAcc, GyroWalk,       the D435i values of the stock RealSense file (same Bosch IMU family),
     AccWalk                                  times --imu-noise-scale for the white noise (propeller vibration)
+    ORBextractor.nFeatures (stereo file)     --features, 800: the most that a Jetson Orin NX tracks at 30 images per
+                                             second. The stock value is 1250
     UCSLAM.*                                 scripts/gen_ucslam_yaml.py generate() on an in-memory copy of
                                              configs/default.yaml with an added per_domain entry. default.yaml is
                                              never written, because the paper tools list its domains.
@@ -38,7 +40,7 @@ Without --constants the mono file is written with UCSLAM.PriorNet 0, UseDepthFac
 a warning block at the top and a console warning. An unfitted depth prior is never switched on by mistake.
 
 The stock files are cpp/ucslam/Examples/{Monocular,Stereo}-Inertial/RealSense_D435i.yaml. Every key that this
-script does not name keeps its stock value (1250 ORB features, FAST thresholds, Stereo.ThDepth 40, viewer).
+script does not name keeps its stock value (FAST thresholds, Stereo.ThDepth 40, viewer).
 
 Usage (ROS 2 sourced, so that rosbag2_py and rclpy import):
 
@@ -85,6 +87,7 @@ MONO_VARIANT = "a11r_capgatex"
 STEREO_VARIANT = "depth_fix2"
 # The three keys that switch the depth prior off. With them, depth_fix2 becomes the ablation abl2_nodepth.
 NO_DEPTH = {"PriorNet": 0, "UseDepthFactor": 0, "MaxDepthPriorPoints": 0}
+STEREO_FEATURES = 800   # ORB features per image of the stereo file, see --features
 # IMU noise of the stock RealSense_D435i.yaml ("Use those from VINS-mono"). The D455 has the same Bosch IMU family.
 D435I_IMU = {"NoiseGyro": 1e-3, "NoiseAcc": 1e-2, "GyroWalk": 1e-6, "AccWalk": 1e-4}
 CONSTANT_KEYS = ("sigma_net_c0", "sigma_net_c1", "log_bias", "neff_over_n")
@@ -402,9 +405,14 @@ def build_mono(cfg: dict, cam: dict, T_b_c: np.ndarray, imu_hz: float, fps: int,
 
 
 def build_stereo(cfg: dict, cam: dict, baseline: float, T_b_c: np.ndarray, imu_hz: float, fps: int,
-                 imu_noise: Dict[str, float], provenance: List[str], domain: str = DOMAIN_IR) -> str:
+                 imu_noise: Dict[str, float], provenance: List[str], domain: str = DOMAIN_IR,
+                 features: int = STEREO_FEATURES) -> str:
     stock, stock_rel = stock_text(STOCK_STEREO)
     body = render_camera(stock, cam, T_b_c, imu_hz, fps, imu_noise, baseline=baseline)
+    body = _sub(body, r"^ORBextractor\.nFeatures:.*$",
+                "# Stock 1250. With 800 a Jetson Orin NX tracks every image at 30 images per second (runUAV.md section "
+                "13)\n"
+                f"ORBextractor.nFeatures: {features}")
     overrides = G.variant_overrides(cfg, STEREO_VARIANT)
     overrides.update(NO_DEPTH)
     head = header([f"Intel RealSense D455, stereo-inertial on infra1 + infra2 (emitter off), domain {domain}.",
@@ -775,7 +783,7 @@ def build_files(c: Collected, a: argparse.Namespace, cfg: Optional[dict] = None)
                 f"IMU.Frequency: sampling rate {hz:.2f} Hz measured ({rate['n']} messages, requested "
                 f"{a.imu_rate:.0f} Hz).",
                 noise_provenance(a)]
-        out[STEREO_NAME] = build_stereo(cfg, cam, b, T, hz, a.fps, noise, prov)
+        out[STEREO_NAME] = build_stereo(cfg, cam, b, T, hz, a.fps, noise, prov, features=a.features)
     if kal is not None:
         print(f"Kalibr timeshift_cam_imu {kal['timeshift_cam_imu']:+.5f} s: launch with "
               f"imu_time_offset:={-kal['timeshift_cam_imu']:.5f} (t_cam = t_imu - shift)")
@@ -799,6 +807,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--kalibr-cam", default="cam0")
     ap.add_argument("--kalibr-intrinsics", action="store_true", help="also take the mono intrinsics from Kalibr")
     ap.add_argument("--fps", type=int, default=30, help="Camera.fps, the stream rate")
+    ap.add_argument("--features", type=int, default=STEREO_FEATURES, help="ORB features per image of the stereo file")
     ap.add_argument("--imu-rate", type=float, default=200.0, help="the requested IMU rate (gyro_fps), for the check")
     ap.add_argument("--imu-noise-scale", type=float, default=1.0,
                     help="factor on NoiseGyro and NoiseAcc for propeller vibration (1.0 on the bench)")

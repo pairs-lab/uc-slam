@@ -195,6 +195,9 @@ public:
 
     // For debugging
     double GetTimeFromIMUInit();
+    // UC-SLAM: true once the second inertial refinement of the current map (VIBA 2) has finished. Until then the whole
+    // map can move and turn at once. It starts after 15 s of real motion, so no fixed time covers it.
+    bool InertialRefinementDone();
     bool isLost();
     bool isFinished();
 

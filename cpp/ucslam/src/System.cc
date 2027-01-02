@@ -1509,6 +1509,12 @@ double System::GetTimeFromIMUInit()
         return 0.f;
 }
 
+bool System::InertialRefinementDone()
+{
+    Map* pMap = mpAtlas->GetCurrentMap();
+    return pMap && pMap->isImuInitialized() && pMap->GetIniertialBA2() && !mpLocalMapper->IsInitializing();
+}
+
 bool System::isLost()
 {
     if (!mpAtlas->isImuInitialized())

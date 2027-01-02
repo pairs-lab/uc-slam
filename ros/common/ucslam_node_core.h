@@ -136,8 +136,9 @@ inline std::string AbsolutePath(const std::string& p)
     return std::string(buf) + "/" + p;
 }
 
-// Map time after which the inertial refinements of the base system have run: VIBA 2 at 15 s for both modes, and the
-// scale refinements up to 75.5 s for monocular-inertial (LocalMapping::Run). Until then scale and gravity can move.
+// Least map time for the inertial refinements of the base system: VIBA 2 after 15 s for both modes, and the scale
+// refinements up to 75.5 s for monocular-inertial (LocalMapping::Run). The base system counts only the time with more
+// than 5 cm of motion between keyframes, so VIBA 2 can come much later. See Settling.
 inline double SettlingMapTime(bool stereo) { return stereo ? 16.0 : 76.0; }
 
 // mkdir -p. Returns an error message, empty on success.
@@ -229,6 +230,7 @@ struct Result
     double time_from_imu_init = 0.0;      // System::GetTimeFromIMUInit: map time, the keyframe time since the first
                                           // keyframe of the map once the IMU is initialized (0 before). It is the
                                           // clock of the inertial refinements, see SettlingMapTime
+    bool refined = false;                 // VIBA 2 has finished (System::InertialRefinementDone)
     bool map_changed = false;             // a loop closure or a map merge changed the map
     Sophus::SE3f Tcw;                     // left camera in the world, as Track* returns it
     Sophus::SE3f Twb;                     // body (IMU) in the world: Twc * Tbc^-1
@@ -238,6 +240,13 @@ struct Result
     std::vector<Eigen::Vector3f> map_points;                 // every point of the current map
     std::vector<std::pair<double, Sophus::SE3f> > keyframes; // stamp and Twb of its keyframes, in time order
 };
+
+// Scale, gravity, position and heading of the whole map can still move at once: VIBA 2 has not finished, or the map is
+// younger than SettlingMapTime. A pose user (PX4 bridge, bench test) waits for the end of it.
+inline bool Settling(bool imu_initialized, double time_from_imu_init, bool refined, bool stereo)
+{
+    return imu_initialized && (!refined || time_from_imu_init < SettlingMapTime(stereo));
+}
 
 struct Counters
 {
@@ -409,6 +418,7 @@ private:
     {
         double lastT = -1.0;
         bool tracked = false;   // a frame was passed to Track*: the next one needs IMU samples since then
+        bool refinedLast = false;   // the base system marks VIBA 2 a moment before it starts, so two frames must agree
         while(!stop_)
         {
             Frame f;
@@ -499,6 +509,9 @@ private:
             r.state = system_->GetTrackingState();
             r.time_from_imu_init = system_->GetTimeFromIMUInit();
             r.imu_initialized = r.time_from_imu_init > 0.0;
+            const bool refinedNow = system_->InertialRefinementDone();
+            r.refined = refinedNow && refinedLast;
+            refinedLast = refinedNow;
             r.map_changed = system_->MapChanged();
             r.Twb = r.Tcw.inverse() * Tbc_.inverse();
             const bool mapDue = opt_.collect_map_s > 0.0 && r.imu_initialized && std::fabs(t - lastMapT_) >= opt_.collect_map_s;

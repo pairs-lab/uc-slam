@@ -60,8 +60,8 @@ Do not start part D before part A flies well. A shaky airframe and a new estimat
 |---|---|
 | Airframe steps | run on this vehicle up to arming with the props off. The first hover is open |
 | Switches, Land, kill, signal loss (section 5) | flown in the PX4 1.18 simulator with the same settings. The TX16S as a USB joystick works with QGroundControl 5.1.5, sticks and the five switch buttons checked, not flown yet |
-| UC-SLAM on the Jetson | tested on the x86 desktop and in the `ucslam:humble` container. Never on the Orin |
-| Stereo-inertial tracking | EuRoC replays on the desktop only. Never on D455 data |
+| UC-SLAM on the Jetson | runs on the Orin with the live D455 at 30 images per second, vehicle still. In motion only with a recording |
+| Stereo-inertial tracking | EuRoC replays on the desktop. The Kalibr recordings of this D455, replayed on the laptop and on the Jetson, 0.2 cm error near the board. The walk of section 13 is open |
 | Bridge, MAVROS, PX4 | unit tests and replays, the `odometry` output included. Never with MAVROS or PX4 |
 | PX4 parameters and defaults | read in the source of 1.15.4, 1.16.0 and 1.18.0. Not tried on a vehicle |
 | pairs_uav_system on the Jetson | not tried. It needs the crash fix of section 21 |
@@ -782,13 +782,17 @@ tegrastats
 
 Move the camera by hand until the status goes from `waiting for IMU initialization` to `settling` to `tracking`. Carry it to new places, about 30 cm left and right, up and down, forward and back, with some tilt, at walking speed. Once `settling` appears, keep moving without a pause for about 20 s, until settling ends. A pause, or only turning on the spot, resets the map (`Not enough motion for initializing` in the launch window), and it starts again.
 
+Take no position before `settling` is false. At its end the whole map moves at once, by 0.1 to 23 m in the tests of 2027-01-02. The motion stays right, only the origin and the heading change.
+
+No other computer may read the images during this test (section 14.2). Three walks on 2027-01-02 failed because an image window on the laptop slowed the camera to 8 to 11 images per second.
+
 | Status key | Expected |
 |---|---|
 | `state` | 2 tracking (3 recently lost, 4 lost) |
-| `imu_initialized`, `settling` | true, then false after about 16 s of motion |
-| `frames` | grows about 30 per second. Slower means lost images |
+| `imu_initialized`, `settling` | true, then false after 15 s of real movement and the IMU refinement that follows |
+| `frames` | grows about 30 per second. Slower means lost images, or `dropped_frames` grows because the tracking is too slow |
 | `imu_short_frames`, `bad_images`, `imu_fill_skipped` | 0 |
-| `track_ms_p90` | below 33 ms |
+| `track_ms_p90` | below 33 ms. With 800 features 32 ms in a recording with motion, with 1250 features 44 ms and 13 % of the images skipped |
 | `latency_ms_p50`, `latency_ms_p90` | positive, p90 below 200 ms. Write both down for section 17 |
 
 A negative latency, or one above 1 s, means the camera stamps are not on the Jetson clock. Do not connect PX4 then.

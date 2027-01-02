@@ -264,7 +264,7 @@ Move the camera until the status reads `tracking`. Mark a start point and read t
 | Check | Pass |
 |---|---|
 | `state` | 2 the whole time (3 recently lost, 4 lost) |
-| `settling` | false after about 16 s of motion |
+| `settling` | false after 15 s of real movement and the IMU refinement that follows |
 | `frames` | grows about 30 per second |
 | `imu_short_frames`, `bad_images` | 0 |
 | `track_ms_p90` | below 33 ms. Else no live view |

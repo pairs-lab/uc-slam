@@ -431,6 +431,7 @@ private:
             lastState_ = r.state;
             imuInit_ = r.imu_initialized;
             timeFromInit_ = r.time_from_imu_init;
+            refined_ = r.refined;
             trackMs_.push_back(r.track_ms);
             if(r.map_changed)
                 mapChanges_++;
@@ -536,7 +537,7 @@ private:
         s.name = "ucslam";
         s.hardware_id = "ucslam";
         int state;
-        bool init;
+        bool init, refined;
         double fromInit, p50, p90, lat50, lat90;
         unsigned long changes;
         {
@@ -544,6 +545,7 @@ private:
             state = lastState_;
             init = imuInit_;
             fromInit = timeFromInit_;
+            refined = refined_;
             p50 = Percentile(trackMs_, 0.5);
             p90 = Percentile(trackMs_, 0.9);
             trackMs_.clear();
@@ -552,8 +554,7 @@ private:
             latencyMs_.clear();
             changes = mapChanges_;
         }
-        // Scale and gravity can still move until the last inertial refinement of the base system.
-        const bool settling = init && fromInit < ucslam_node::SettlingMapTime(stereo_);
+        const bool settling = ucslam_node::Settling(init, fromInit, refined, stereo_);
         if(state == 2 && init && !settling)
         {
             s.level = diagnostic_msgs::msg::DiagnosticStatus::OK;
@@ -646,6 +647,7 @@ private:
     int lastState_ = -1;
     bool imuInit_ = false;
     double timeFromInit_ = 0.0;
+    bool refined_ = false;
     std::vector<double> trackMs_, latencyMs_;
     unsigned long mapChanges_ = 0;
     uint64_t lastFillSkipped_ = 0, lastShortFrames_ = 0;   // OnTimer only (mutually exclusive group, no lock)
