@@ -797,7 +797,7 @@ No other computer may read the images during this test (section 14.2). Three wal
 
 A negative latency, or one above 1 s, means the camera stamps are not on the Jetson clock. Do not connect PX4 then.
 
-**Stereo pass test (gate of part B).** Mark a start point. No board is needed, only a place you can return to exactly. Put tape around the feet of the vehicle (or the base of the camera) on a table or the floor, with a mark for the nose, so it goes back to the same place and heading within about 1 cm. Settle the camera there and read the position. Carry it for 5 minutes (walk, turn, lift), put it back on the mark and read again. Turn slowly in front of plain walls. There a turn of 70 to 100 deg/s lost the tracking (`state` 3) for half a second.
+**Stereo pass test (gate of part B).** Mark a start point. No board is needed, only a place you can return to exactly. Put tape around the feet of the vehicle (or the base of the camera) on a table or the floor, with a mark for the nose, so it goes back to the same place and heading within about 1 cm. Settle the camera there and read the position. Carry it for 5 minutes (walk, turn, lift), put it back on the mark and read again. Turn slowly in front of plain walls. There a turn of 60 to 100 deg/s lost the tracking (`state` 3) for up to half a second.
 
 ```bash
 ros2 topic echo --once /ucslam/slam_node/odom --field pose.pose.position
