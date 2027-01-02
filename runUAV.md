@@ -780,7 +780,7 @@ ros2 topic hz /ucslam/slam_node/odom
 tegrastats
 ```
 
-Move the camera by hand until the status goes from `waiting for IMU initialization` to `settling` to `tracking`. Carry it to new places, about 30 cm left and right, up and down, forward and back, with some tilt, at walking speed. Once `settling` appears, keep moving without a pause for about 20 s, until settling ends. A pause, or only turning on the spot, resets the map (`Not enough motion for initializing` in the launch window), and it starts again.
+Move the camera by hand until the status goes from `waiting for IMU initialization` to `settling` to `tracking`. Walk with it in circles of about 1 m, at 0.3 to 0.5 m/s, with some up and down and some tilt, and point it into the room. Do not stop until settling ends, about 20 s. Do not move it back and forth. It stands still at every turning point, and a stop or a turn on the spot resets the map (`Not enough motion for initializing` in the launch window). Then it starts again.
 
 Take no position before `settling` is false. Until then the IMU refinement can still change the map.
 
