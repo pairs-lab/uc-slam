@@ -782,7 +782,7 @@ tegrastats
 
 Move the camera by hand until the status goes from `waiting for IMU initialization` to `settling` to `tracking`. Carry it to new places, about 30 cm left and right, up and down, forward and back, with some tilt, at walking speed. Once `settling` appears, keep moving without a pause for about 20 s, until settling ends. A pause, or only turning on the spot, resets the map (`Not enough motion for initializing` in the launch window), and it starts again.
 
-Take no position before `settling` is false. At its end the whole map moves at once, by 0.1 to 23 m in the tests of 2027-01-02. The motion stays right, only the origin and the heading change.
+Take no position before `settling` is false. Until then the IMU refinement can still change the map.
 
 No other computer may read the images during this test (section 14.2). Three walks on 2027-01-02 failed because an image window on the laptop slowed the camera to 8 to 11 images per second.
 
@@ -791,13 +791,13 @@ No other computer may read the images during this test (section 14.2). Three wal
 | `state` | 2 tracking (3 recently lost, 4 lost) |
 | `imu_initialized`, `settling` | true, then false after 15 s of real movement and the IMU refinement that follows |
 | `frames` | grows about 30 per second. Slower means lost images, or `dropped_frames` grows because the tracking is too slow |
-| `imu_short_frames`, `bad_images`, `imu_fill_skipped` | 0 |
-| `track_ms_p90` | below 33 ms. With 800 features 32 ms in a recording with motion, with 1250 features 44 ms and 13 % of the images skipped |
+| `imu_short_frames`, `bad_images`, `imu_fill_skipped` | 0. One short frame at the start of the camera is normal |
+| `track_ms_p90` | below 33 ms. With 800 features 31 ms in a recording with motion. With 1250 features 44 ms, and 13 % of the images were skipped |
 | `latency_ms_p50`, `latency_ms_p90` | positive, p90 below 200 ms. Write both down for section 17 |
 
 A negative latency, or one above 1 s, means the camera stamps are not on the Jetson clock. Do not connect PX4 then.
 
-**Stereo pass test (gate of part B).** Mark a start point. No board is needed, only a place you can return to exactly. Put tape around the feet of the vehicle (or the base of the camera) on a table or the floor, with a mark for the nose, so it goes back to the same place and heading within about 1 cm. Settle the camera there and read the position. Carry it for 5 minutes (walk, turn, lift), put it back on the mark and read again.
+**Stereo pass test (gate of part B).** Mark a start point. No board is needed, only a place you can return to exactly. Put tape around the feet of the vehicle (or the base of the camera) on a table or the floor, with a mark for the nose, so it goes back to the same place and heading within about 1 cm. Settle the camera there and read the position. Carry it for 5 minutes (walk, turn, lift), put it back on the mark and read again. Turn slowly in front of plain walls. There a turn of 70 to 100 deg/s lost the tracking (`state` 3) for half a second.
 
 ```bash
 ros2 topic echo --once /ucslam/slam_node/odom --field pose.pose.position

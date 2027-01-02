@@ -124,6 +124,15 @@ namespace ORB_SLAM3 {
         }
     }
 
+    // The remap rounds to 1/32 pixel, so smaller steps than half of that change nothing
+    static bool MovesNoPixel(const cv::Mat &mapX, const cv::Mat &mapY) {
+        for(int y = 0; y < mapX.rows; y++)
+            for(int x = 0; x < mapX.cols; x++)
+                if(fabs(mapX.at<float>(y,x)-x) > 1.f/64 || fabs(mapY.at<float>(y,x)-y) > 1.f/64)
+                    return false;
+        return true;
+    }
+
     Settings::Settings(const std::string &configFile, const int& sensor) :
     bNeedToUndistort_(false), bNeedToRectify_(false), bNeedToResize1_(false), bNeedToResize2_(false) {
         sensor_ = sensor;
@@ -178,6 +187,11 @@ namespace ORB_SLAM3 {
         if(bNeedToRectify_){
             precomputeRectificationMaps();
             cout << "\t-Computed rectification maps" << endl;
+            // A camera like the D455 rectifies its images itself. The maps then move no pixel, a remap only costs time
+            if(MovesNoPixel(M1l_,M2l_) && MovesNoPixel(M1r_,M2r_)){
+                bNeedToRectify_ = false;
+                cout << "\t-The images are already rectified, no remap" << endl;
+            }
         }
 
         cout << "----------------------------------" << endl;

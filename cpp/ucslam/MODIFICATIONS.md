@@ -31,6 +31,9 @@ the `UCSLAM.*` keys. For the ROS nodes in `ros/` of the repository, `System` gai
 map for a tracked image) and `SetKeyFrameCallback` (a call for each new keyframe), with the keys
 `UCSLAM.DepthSource`, `DepthWaitMs`, `DepthBufferMaps`, `DppWaitMs` and `DppDeferMaxKFs`. Their defaults keep the
 depth cache path of the benchmark unchanged.
+Two changes need no key. `Optimizer::FullInertialBA` gives the first keyframe its position and yaw back after the
+solve, because nothing else fixes them and the map could move by metres. `Settings` skips the remap of stereo images
+that are already rectified.
 
 | File | Change |
 |---|---|

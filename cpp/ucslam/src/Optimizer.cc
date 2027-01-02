@@ -1307,6 +1307,7 @@ void Optimizer::FullInertialBA(Map *pMap, int its, const bool bFixLocal, const l
 
     // Set KeyFrame vertices
     KeyFrame* pIncKF;
+    VertexPose* VPfirst = NULL;     // the first keyframe of the map, see the gauge below
     for(size_t i=0; i<vpKFs.size(); i++)
     {
         KeyFrame* pKFi = vpKFs[i];
@@ -1314,6 +1315,8 @@ void Optimizer::FullInertialBA(Map *pMap, int its, const bool bFixLocal, const l
             continue;
         VertexPose * VP = new VertexPose(pKFi);
         VP->setId(pKFi->mnId);
+        if(!VPfirst || VP->id()<VPfirst->id())
+            VPfirst = VP;
         pIncKF=pKFi;
         bool bFixed = false;
         if(bFixLocal)
@@ -1344,6 +1347,11 @@ void Optimizer::FullInertialBA(Map *pMap, int its, const bool bFixLocal, const l
             }
         }
     }
+
+    if(!VPfirst)
+        return;
+    const Eigen::Matrix3d Rwfirst = VPfirst->estimate().Rwb;
+    const Eigen::Vector3d twfirst = VPfirst->estimate().twb;
 
     if (bInit)
     {
@@ -1626,6 +1634,21 @@ void Optimizer::FullInertialBA(Map *pMap, int its, const bool bFixLocal, const l
     }
     optimizer.optimize(its);
 
+    // No keyframe is fixed, so the position and the yaw of the whole map are free. The damping of the solver is
+    // small, and rounding noise along these four directions can move the map by metres. The first keyframe gets
+    // its position and yaw back, and the map moves with it. Cost and shape of the map stay the same.
+    // x_w = Rg * x_optimized + tg
+    Eigen::Matrix3d Rg = Eigen::Matrix3d::Identity();
+    Eigen::Vector3d tg = Eigen::Vector3d::Zero();
+    double gaugeYaw = 0.0;
+    if(!bFixLocal)
+    {
+        const Eigen::Matrix3d dR = Rwfirst * VPfirst->estimate().Rwb.transpose();
+        gaugeYaw = atan2(dR(1,0)-dR(0,1), dR(0,0)+dR(1,1));
+        Rg = Eigen::AngleAxisd(gaugeYaw, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+        tg = twfirst - Rg * VPfirst->estimate().twb;
+    }
+
     if(bUcslamDiag)
     {
         // How far the full inertial BA moved keyframes and points. Points seen by one keyframe have no
@@ -1637,11 +1660,11 @@ void Optimizer::FullInertialBA(Map *pMap, int its, const bool bFixLocal, const l
             if(pKFi->mnId>maxKFid || !optimizer.vertex(pKFi->mnId))
                 continue;
             VertexPose* VP = static_cast<VertexPose*>(optimizer.vertex(pKFi->mnId));
-            dKFmax = std::max(dKFmax, (VP->estimate().twb - pKFi->GetImuPosition().cast<double>()).norm());
+            dKFmax = std::max(dKFmax, (Rg*VP->estimate().twb + tg - pKFi->GetImuPosition().cast<double>()).norm());
             if(pKFi->bImu && optimizer.vertex(maxKFid+3*(pKFi->mnId)+1))
             {
                 VertexVelocity* VV = static_cast<VertexVelocity*>(optimizer.vertex(maxKFid+3*(pKFi->mnId)+1));
-                dVmax = std::max(dVmax, (VV->estimate() - pKFi->GetVelocity().cast<double>()).norm());
+                dVmax = std::max(dVmax, (Rg*VV->estimate() - pKFi->GetVelocity().cast<double>()).norm());
             }
         }
         int nPts = 0, nSingle = 0, nSingleDpp = 0;
@@ -1655,7 +1678,7 @@ void Optimizer::FullInertialBA(Map *pMap, int its, const bool bFixLocal, const l
             if(!vPoint)
                 continue;
             nPts++;
-            const double d = (vPoint->estimate() - pMP->GetWorldPos().cast<double>()).norm();
+            const double d = (Rg*vPoint->estimate() + tg - pMP->GetWorldPos().cast<double>()).norm();
             if(pMP->Observations() <= 1)
             {
                 nSingle++;
@@ -1670,10 +1693,11 @@ void Optimizer::FullInertialBA(Map *pMap, int its, const bool bFixLocal, const l
         std::sort(dMulti.begin(), dMulti.end());
         char buf[512];
         snprintf(buf, sizeof(buf),
-                 "[UCSLAM] diag fiba kfs=%d pts=%d single=%d single_dpp=%d chi2_before=%.4g chi2_after=%.4g dkf_max=%.4f dv_max=%.4f dpt_single_med=%.4g dpt_single_max=%.4g dpt_multi_med=%.4g dpt_multi_max=%.4g bInit=%d priorA=%g loop=%lu",
+                 "[UCSLAM] diag fiba kfs=%d pts=%d single=%d single_dpp=%d chi2_before=%.4g chi2_after=%.4g dkf_max=%.4f dv_max=%.4f dpt_single_med=%.4g dpt_single_max=%.4g dpt_multi_med=%.4g dpt_multi_max=%.4g bInit=%d priorA=%g loop=%lu gauge_shift=%.4f gauge_yaw_deg=%.4f",
                  (int)vpKFs.size(), nPts, nSingle, nSingleDpp, ucslamChi2Before, optimizer.activeRobustChi2(), dKFmax, dVmax,
                  dSingle.empty() ? 0.0 : dSingle[dSingle.size()/2], dSingle.empty() ? 0.0 : dSingle.back(),
-                 dMulti.empty() ? 0.0 : dMulti[dMulti.size()/2], dMulti.empty() ? 0.0 : dMulti.back(), bInit ? 1 : 0, priorA, nLoopId);
+                 dMulti.empty() ? 0.0 : dMulti[dMulti.size()/2], dMulti.empty() ? 0.0 : dMulti.back(), bInit ? 1 : 0, priorA, nLoopId,
+                 (VPfirst->estimate().twb - twfirst).norm(), -gaugeYaw*180.0/M_PI);
         cout << buf << endl;
     }
 
@@ -1686,14 +1710,16 @@ void Optimizer::FullInertialBA(Map *pMap, int its, const bool bFixLocal, const l
         if(pKFi->mnId>maxKFid)
             continue;
         VertexPose* VP = static_cast<VertexPose*>(optimizer.vertex(pKFi->mnId));
+        const Eigen::Matrix3d Rcw = VP->estimate().Rcw[0] * Rg.transpose();
+        const Eigen::Vector3d tcw = VP->estimate().tcw[0] - Rcw * tg;
+        const Sophus::SE3f Tcw(Rcw.cast<float>(), tcw.cast<float>());
         if(nLoopId==0)
         {
-            Sophus::SE3f Tcw(VP->estimate().Rcw[0].cast<float>(), VP->estimate().tcw[0].cast<float>());
             pKFi->SetPose(Tcw);
         }
         else
         {
-            pKFi->mTcwGBA = Sophus::SE3f(VP->estimate().Rcw[0].cast<float>(),VP->estimate().tcw[0].cast<float>());
+            pKFi->mTcwGBA = Tcw;
             pKFi->mnBAGlobalForKF = nLoopId;
 
         }
@@ -1702,11 +1728,11 @@ void Optimizer::FullInertialBA(Map *pMap, int its, const bool bFixLocal, const l
             VertexVelocity* VV = static_cast<VertexVelocity*>(optimizer.vertex(maxKFid+3*(pKFi->mnId)+1));
             if(nLoopId==0)
             {
-                pKFi->SetVelocity(VV->estimate().cast<float>());
+                pKFi->SetVelocity((Rg*VV->estimate()).cast<float>());
             }
             else
             {
-                pKFi->mVwbGBA = VV->estimate().cast<float>();
+                pKFi->mVwbGBA = (Rg*VV->estimate()).cast<float>();
             }
 
             VertexGyroBias* VG;
@@ -1745,14 +1771,15 @@ void Optimizer::FullInertialBA(Map *pMap, int its, const bool bFixLocal, const l
         MapPoint* pMP = vpMPs[i];
         g2o::VertexSBAPointXYZ* vPoint = static_cast<g2o::VertexSBAPointXYZ*>(optimizer.vertex(pMP->mnId+iniMPid+1));
 
+        const Eigen::Vector3f posW = (Rg*vPoint->estimate() + tg).cast<float>();
         if(nLoopId==0)
         {
-            pMP->SetWorldPos(vPoint->estimate().cast<float>());
+            pMP->SetWorldPos(posW);
             pMP->UpdateNormalAndDepth();
         }
         else
         {
-            pMP->mPosGBA = vPoint->estimate().cast<float>();
+            pMP->mPosGBA = posW;
             pMP->mnBAGlobalForKF = nLoopId;
         }
 
