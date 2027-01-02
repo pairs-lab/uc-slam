@@ -1543,7 +1543,11 @@ The take-off spot is the middle of each shape. All fly 1.0 m above it, the helix
 
 **Check after the first bag.** `ros2 bag info ~/ucslam_bags/<bag>` lists `color/image_raw`, `infra1/image_rect_raw` and `infra2/image_rect_raw` with their `camera_info` at about 30 per second, `/camera/camera/imu` at about 200 per second, `/vrpn_mocap/x500/pose`, `/mocap_bridge/status` and the `/uav1/mavros` topics.
 
-**Disk.** A bag grows by about 4 GB per minute. Check `df -h ~` on the Jetson before the flights. The launch warns below 20 GB.
+**Disk.** A bag grows by about 4 GB per minute. Check `df -h ~` on the Jetson before the flights. The launch warns below 20 GB. On 2027-01-02 the NVMe disk of the Jetson hung once for 30 s, a known problem of JetPack 6 without a confirmed fix. After the flights look for it. If this prints a line with the time of a flight, check the image rate of that bag (section 12.3) and fly it again if images are missing.
+
+```bash
+journalctl -k | grep 'completion polled'
+```
 
 **Copy** the bags after the flights, one or a few at a time. Check `df -h ~` on the laptop first.
 
@@ -1618,7 +1622,7 @@ Stereo flight does not use the depth network. Mono mode (color camera with the l
 | mono file with constants | Jetson | `make_d455_settings.py --bag <bag> --which mono --imu-rate 200 --constants configs/d455/d455color_depth_constants.yaml` | `UCSLAM.PriorNet: 1` |
 | bench | Jetson | `ucslam_d455.launch.py mode:=mono` | `depth_pushed` close to `depth_requests`, `depth_refused` 0 |
 
-Mono mode settles after 76 s of map time (stereo after 16 s). Fly it with `px4:=false` (record only) until it is proven. The weights (372 MB, `depth-anything/Depth-Anything-V2-Metric-Indoor-Base-hf`) download in the `model` step. Offline, copy `~/.cache/huggingface/hub/models--depth-anything--Depth-Anything-V2-Metric-Indoor-Base-hf` from the desktop.
+Mono mode settles after at least 76 s of map time (stereo 16 s), and not before the second IMU refinement, which needs 15 s of real movement. Fly it with `px4:=false` (record only) until it is proven. The weights (372 MB, `depth-anything/Depth-Anything-V2-Metric-Indoor-Base-hf`) download in the `model` step. Offline, copy `~/.cache/huggingface/hub/models--depth-anything--Depth-Anything-V2-Metric-Indoor-Base-hf` from the desktop.
 
 ## 27 Sources
 
