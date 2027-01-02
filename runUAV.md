@@ -659,7 +659,7 @@ ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=tr
   ir_exposure:=8000 ir_gain:=65
 ```
 
-`ir_exposure` is always 8000. `ir_gain` depends on the light, 65 is the lab with the light on. **Time offset and exposure** below shows how to measure it. The launch must print `infrared exposure 8000 us, gain 65`. On the laptop run `build_ws.sh` once after `git pull`, because an older build ignores both values without a message. `view:=true` opens a window with both IR images and their rates while the bag records. It needs a screen. Without one only the window is missing. On the Jetson it is installed but not tried yet. Section 14.3 shows the images of the Jetson on the laptop instead. `q` closes the window, the camera and the bag go on. Check that the tags are sharp before you start the motion. Hold the camera, or the vehicle, at the distance of the board table above. The board should fill about half of the image.
+`ir_exposure` is always 8000. `ir_gain` depends on the light, 65 is the lab with the light on. **Time offset and exposure** below shows how to measure it. The launch must print `infrared exposure 8000 us, gain 65`. On the laptop run `build_ws.sh` once after `git pull`, because an older build ignores both values without a message. `view:=true` opens a window with both IR images and their rates while the bag records. It needs a screen. Without one only the window is missing. For a recording on the Jetson use `jetson_view` of section 14.3 on the laptop instead. `q` closes the window, the camera and the bag go on. Check that the tags are sharp before you start the motion. Hold the camera, or the vehicle, at the distance of the board table above. The board should fill about half of the image.
 
 | Time | Motion |
 |---|---|
@@ -669,6 +669,15 @@ ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo slam:=false record:=tr
 | 60 to 90 s | all mixed, then still for 3 s |
 
 Move smoothly, keep the whole board in both IR images, no knocks at the start and end. Then Ctrl-C. The launch printed the bag path, `~/ucslam_bags/d455_stereo_<time>`, about 2 GB.
+
+**Check** the newest bag on the machine that recorded it, before you take the board down. It prints about 30.
+
+```bash
+ros2 bag info $(ls -td ~/ucslam_bags/d455_* | head -1) | \
+  awk '/^Duration/{d=$2+0} /infra1\/image_rect_raw/{split($0,a,"Count: "); print a[2]/d, "images per second"}'
+```
+
+Much less than 30 means lost images. The usual cause is a program on another machine that reads the images over the Wi-Fi (section 14.2).
 
 **4. Copy and convert, on the x86 PC.** A laptop recording is already in `~/ucslam_bags`. Run `ucslam_own` while the container runs, so the bag belongs to your user. A Jetson recording is copied first (`hostname -I` on the Jetson shows its address).
 
@@ -723,6 +732,8 @@ ros2 topic echo --once --full-length /camera/camera/infra1/metadata | grep -o -E
 
 It prints both launch arguments. The gain is `gain_level` x `actual_exposure` / 8000, from 16 to 248, so the images stay as bright as with auto exposure (mean 67.5 and 66.1 of 255 on the Jetson, 2026-12-31). If it prints 248, the place is too dark, so add light. Only the exposure must be the same in the Kalibr recording and in the flights. The light and the gain may differ, so measure the gain in each room. Measure in the flight room before you record for Kalibr, because 8000 us must be bright enough there. Switch Motive on first. The OptiTrack cameras shine infrared light (850 nm), and the infrared cameras of the D455 can probably see it. Recorded bags keep the exposure of each image (`infra1/metadata`).
 
+**Result for this D455** (311322303539, Jetson, 8000 us, 2027-01-02). `imu_time_offset:=-0.00222`. The two halves of the recording gave -0.00229 and -0.00212. `configs/d455/d455_stereo_inertial.yaml` holds the camera and IMU pose of the same run.
+
 **Camera clock.** Every 71 min 35 s (2^32 us) a 32-bit microsecond clock of the camera rolls over. The image and IMU stamps then go wrong for a few seconds, by up to 48 ms. Once in 12 rollovers of a 15 h recording they stayed wrong for 60 s and fell 2.6 s behind. `initial_reset:=true` resets the camera at the start, which restarts its clocks, so the first rollover comes 71 min later (checked once on the Jetson, 2026-12-31). The reset adds about 7 s to the start. Use it on the Jetson in step 3 and in sections 13, 18.3 and 23.6, and keep each run under 70 min. It is not tested on the laptop.
 
 **7. Settings file, on the Jetson.** `$BAG` is the still bag of 12.2. From the laptop, `ssh uav mkdir -p kalibr && scp ~/kalibr_data/d455_kalibr-camchain-imucam.yaml uav:kalibr/` sends the file instead of the scp below.
@@ -752,11 +763,11 @@ It skips the first 30 min (warm-up) and prints the bench values in Kalibr `imu.y
 
 ## 13 Bench test, stereo pass test
 
-Props off, no MAVROS yet. After every boot run `sudo jetson_clocks` first (section 10). Without it the CPU drops to 729 MHz and `track_ms_p90` was 34 ms. Put in your own time offset and gain (section 12.3).
+Props off, no MAVROS yet. After every boot run `sudo jetson_clocks` first (section 10). Without it the CPU drops to 729 MHz and `track_ms_p90` was 34 ms. The time offset is the one of this D455 at 8000 us. Measure the gain in your light (section 12.3).
 
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi085 imu_time_offset:=0.0 \
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi085 imu_time_offset:=-0.00222 \
   ir_exposure:=8000 ir_gain:=65 initial_reset:=true
 ```
 
@@ -832,7 +843,7 @@ ssh uav hostname
 
 tmux keys are `Ctrl-b c` for a new window, `Ctrl-b n` for the next one and `Ctrl-b d` to detach.
 
-During flights keep the laptop off the Jetson's ROS domain. Never subscribe to images over Wi-Fi in flight. It loads both the Jetson and the link.
+During flights keep the laptop off the Jetson's ROS domain. Never subscribe to images over the Wi-Fi in flight or during a recording, also not with `jetson_ros`. The camera driver waits for the Wi-Fi. With a link of 3 MB/s the camera dropped from 30 to 8 images per second on the Jetson itself, and the IMU lost samples (2027-01-02).
 
 ### 14.3 RViz on the laptop, bench only
 
@@ -858,23 +869,25 @@ jetson_ros() {
   docker exec -it -e ROS_DOMAIN_ID=42 -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ucslam bash -ic '[ $# -gt 0 ] && exec "$@"; exec bash' _ "$@"
 }
 jetson_view() {
-  jetson_ros ros2 run ucslam_ros d455_view.py --topics /camera/camera/infra1/image_rect_raw /camera/camera/infra2/image_rect_raw
+  ssh -XCt uav 'source ~/ucslam_ws/ucslam_env.sh; export ROS_DOMAIN_ID=42; exec ros2 run ucslam_ros d455_view.py --rate 4 --max-width 850 --topics /camera/camera/infra1/image_rect_raw /camera/camera/infra2/image_rect_raw'
 }
 EOF
 source ~/.bashrc
 ```
 
-The container must run first. Type `ucslam_up` in one terminal and leave it open. It is gone after a reboot or after `exit`, and then the helpers say `No such container: ucslam`.
+`jetson_ros` needs the container. Type `ucslam_up` in one terminal and leave it open. It is gone after a reboot or after `exit`, and then the helper says `No such container: ucslam`.
 
 | Command on the laptop | Does |
 |---|---|
 | `jetson` | logs in to the Jetson, in tmux |
 | `jetson_ros ros2 topic list` | runs one ROS command on the topics of the Jetson. `jetson_ros` alone opens a shell |
-| `jetson_view` | shows both infrared images, for the Kalibr recording (section 12.3). `q` closes the window only |
+| `jetson_view` | shows both infrared images, for the Kalibr recording (section 12.3). The rate above each image must be about 30 Hz. `q` closes the window only |
 
 The container keeps its own domain 43 for everything else. Before a flight run `jetson_ros ros2 daemon stop`, so the laptop leaves the domain of the Jetson.
 
-Both machines must be on the same Wi-Fi, Tailscale is not enough for ROS 2. Over the lab Wi-Fi the laptop got 27 to 28 images per second (23 MB/s), and the bag on the Jetson lost none (2026-12-31).
+For `jetson_ros` both machines must be on the same Wi-Fi, Tailscale is not enough for ROS 2. `jetson_view` needs only ssh. The viewer runs on the Jetson and sends its window, 4 pictures per second (2 MB/s, about 0.5 s late), so a slow Wi-Fi cannot slow the camera. A test bag kept all 781 images while it was open (2027-01-02). The line `nvbufsurftransform: Could not get EGL display connection` is harmless.
+
+An older `jetson_view` in `~/.bashrc` starts with `jetson_ros` and reads the full images over the Wi-Fi. Delete it with `sed -i '/^jetson_view() {/,/^}/d' ~/.bashrc` and add the one above.
 
 ## 15 Jetson and Pixhawk serial link
 
@@ -1017,13 +1030,13 @@ Use three tmux windows on the Jetson. Window 1 runs MAVROS (section 16.1). Windo
 
 ```bash
 source ~/ucslam_ws/ucslam_env.sh
-ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi085 imu_time_offset:=0.0 \
+ros2 launch ucslam_ros ucslam_d455.launch.py mode:=stereo imu_chip:=bmi085 imu_time_offset:=-0.00222 \
   ir_exposure:=8000 ir_gain:=65 initial_reset:=true \
   px4:=true px4_output:=odometry px4_params_file:=$HOME/ucslam_ws/px4_bridge_uav1.yaml \
   base_x:=0.0 base_y:=0.03 base_z:=-0.05 record:=true record_images:=false
 ```
 
-Put in your own mount, time offset and gain (section 12.3). `px4_output:=odometry` must be on the command line too, because the launch passes its own default (`vision_pose`) to the bridge. Window 3 watches.
+Put in your own mount and gain. The time offset is the one of this D455 at 8000 us (section 12.3). `px4_output:=odometry` must be on the command line too, because the launch passes its own default (`vision_pose`) to the bridge. Window 3 watches.
 
 ```bash
 source ~/ucslam_ws/ucslam_env.sh

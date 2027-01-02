@@ -1,8 +1,8 @@
 %YAML:1.0
 # Intel RealSense D455, stereo-inertial on infra1 + infra2 (emitter off), domain d455ir.
-# Written by scripts/jetson/make_d455_settings.py on 2026-12-31 15:42 from the stock cpp/ucslam/Examples/Stereo-Inertial/RealSense_D435i.yaml.
+# Written by scripts/jetson/make_d455_settings.py on 2027-01-02 22:01 from the stock cpp/ucslam/Examples/Stereo-Inertial/RealSense_D435i.yaml.
 # Intrinsics: camera_info of infra1, Stereo.b from infra2 (bag /home/jetson/ucslam_bags/d455_stereo_20261230_235321).
-# IMU.T_b_c1: Kalibr /home/jetson/kalibr/d455_kalibr-camchain-imucam.yaml (cam0), inverse of T_cam_imu.
+# IMU.T_b_c1: Kalibr /home/jetson/kalibr/d455_stereo_20270102_214839-camchain-imucam.yaml (cam0), inverse of T_cam_imu.
 # IMU.Frequency: sampling rate 200.02 Hz measured (2001 messages, requested 200 Hz).
 # IMU noise: NoiseGyro, NoiseAcc, GyroWalk and AccWalk from the arguments.
 # Variant depth_fix2 with the depth prior off (PriorNet 0, UseDepthFactor 0, MaxDepthPriorPoints 0),
@@ -65,9 +65,9 @@ IMU.T_b_c1: !!opencv-matrix
    rows: 4
    cols: 4
    dt: f
-   data: [0.999992438, -0.002539337, 0.002945564, -0.029331043,
-         0.002521680, 0.999978923, 0.005982819, 0.003758959,
-         -0.002960694, -0.005975346, 0.999977765, 0.015144024,
+   data: [0.999986836, -0.003576977, 0.003678853, -0.027393383,
+         0.003557666, 0.999979930, 0.005242322, 0.001399585,
+         -0.003697530, -0.005229165, 0.999979492, 0.016939504,
          0.000000000, 0.000000000, 0.000000000, 1.000000000]
 
 # Do not insert KFs when recently lost
